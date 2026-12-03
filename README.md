@@ -2,7 +2,7 @@
 
 Race your own marbles on tracks made just for you. A 3D marble-run racing game for the browser (three.js), built for kids on iPads and phones.
 
-**Play:** https://nickcason.github.io/marble-racers/
+**Play:** https://nickcason.github.io/orbola/ (the old address, nickcason.github.io/marble-racers/, sends you here)
 
 - New racers pick a first marble from a row, name it, and get a brand-new track of their own for their first race.
 - Every track is invented from a seed: spirals, funnels, glass-silo drops, plinko boards, loop-the-loops, jumps, metal rails, pinball bumpers, windmills, tumblers and boost strips. Before anyone sees a track, eight test marbles race it headlessly; tracks they can't all finish are thrown away.
