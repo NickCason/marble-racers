@@ -113,9 +113,10 @@ export class LapLift {
     return out;
   }
 
-  // ride speed: quicker going straight up (an express elevator)
+  // ride speed: quick along (the runs are long), quicker straight up (an
+  // express elevator)
   speedAt(dy) {
-    return 11 + 9 * Math.abs(dy);
+    return 16 + 6 * Math.abs(dy);
   }
 }
 

@@ -32,6 +32,10 @@ export class Revolution {
     this.feature = opts.feature || null;
     this.glassRim = !!opts.glassRim;
     this.crrMul = opts.crrMul ?? (shape.kind === 'funnel' ? 7 : shape.kind === 'bowl' ? 12 : 3);
+    // how much bounce its wall and its floor give back (the finish cup's
+    // are padded: what hits them stays in)
+    this.rimE = opts.rimE ?? 1;
+    this.floorE = opts.floorE ?? 1;
     this.index = -1;
     this.s0 = 0;
     const t = 0.16;
@@ -99,7 +103,7 @@ export class Revolution {
     const n = profileContacts(this.prof, rho, y, b.r, _buf);
     for (let k = 0; k < n; k++) {
       const nr = _buf[k * 3], ny = _buf[k * 3 + 1], d = _buf[k * 3 + 2];
-      world.contact(b, nr * ux, ny, nr * uz, d, 0, 0, 0, 1, 1, 1, this.crrMul);
+      world.contact(b, nr * ux, ny, nr * uz, d, 0, 0, 0, 1, ny > 0.6 ? this.floorE : this.rimE, 1, this.crrMul);
     }
   }
 

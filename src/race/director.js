@@ -349,18 +349,65 @@ export class Director {
   }
 
   // riding the lap lift: a drone that keeps alongside, rising with it
+  // The lap lift as a few shots rather than a chase (a camera chasing a
+  // marble down the drain shaft at 20 u/s lurched): on the cup while it
+  // drops down the drain; cut to travelling alongside it on the ground
+  // run (at its steady speed: smooth); cut to the foot of the tower, the
+  // camera still and tilting up as it climbs; cut to the start tray as it
+  // comes down into it for the next lap.
   _liftShot(r) {
     const L = this.track.lift;
+    const q = r.ride;
     const b = r.ball;
-    let ux = L.tower.x, uz = L.tower.z;
-    const ul = Math.hypot(ux, uz) || 1;
-    ux /= ul;
-    uz /= ul;
-    // to the side of the lift's line, a little outward
-    const px = -uz, pz = ux;
-    this.wantPos.set(b.px + px * 13 + ux * 6, b.py + 3.2, b.pz + pz * 13 + uz * 6);
-    this.wantLook.set(b.px, b.py + 0.3, b.pz);
-    this.wantFov = 40;
+    const C = L.corners;
+    if (!this._lf || this._lf.q !== q) {
+      const seg = (i) => Math.hypot(C[i + 1][0] - C[i][0], C[i + 1][1] - C[i][1], C[i + 1][2] - C[i][2]);
+      const dShaft = seg(0), dRun = dShaft + seg(1), dClimb = dRun + seg(2);
+      let ux = C[2][0] - C[1][0], uz = C[2][2] - C[1][2];
+      const ul = Math.hypot(ux, uz) || 1;
+      this._lf = { q, stage: 'drop', hold: this.pos.clone(), dShaft, dRun, dClimb, ux: ux / ul, uz: uz / ul, pos: null };
+    }
+    const lf = this._lf;
+    const want = q.d < lf.dShaft * 0.85 ? 'drop' : q.d < lf.dRun - 4 ? 'run' : q.d < lf.dClimb + 4 ? 'climb' : 'tray';
+    if (want !== lf.stage) {
+      lf.stage = want;
+      lf.pos = null;
+      this.snap = true;
+    }
+    const { ux, uz } = lf;
+    if (lf.stage === 'drop') {
+      this.wantPos.copy(lf.hold);
+      this.wantLook.set(L.drain.x, L.drain.y, L.drain.z);
+      return;
+    }
+    if (lf.stage === 'run') {
+      // alongside, a little ahead, looking back at it
+      this.wantPos.set(b.px - uz * 6.5 + ux * 2.5, b.py + 2.2, b.pz + ux * 6.5 + uz * 2.5);
+      this.wantLook.set(b.px + ux * 0.8, b.py + 0.2, b.pz + uz * 0.8);
+      this.wantFov = 48;
+      return;
+    }
+    if (!lf.pos) {
+      if (lf.stage === 'climb') {
+        // at the foot of the tower, off to the side: it goes up past us
+        const T = L.tower;
+        lf.pos = new THREE.Vector3(T.x - ux * 6 - uz * 7, 2.4, T.z - uz * 6 + ux * 7);
+      } else {
+        // out from the start tray, framing the bottom of the way down into
+        // it: the marble comes in from the top and drops into the tray
+        const R = L.release;
+        let ox = R.x, oz = R.z;
+        const ol = Math.hypot(ox, oz) || 1;
+        ox /= ol;
+        oz /= ol;
+        lf.pos = new THREE.Vector3(R.x + ox * 10 - oz * 5, R.y + 4, R.z + oz * 10 + ox * 5);
+        lf.look = new THREE.Vector3(R.x, R.y + 3, R.z);
+      }
+    }
+    this.wantPos.copy(lf.pos);
+    if (lf.stage === 'tray') this.wantLook.copy(lf.look).lerp(_w.set(b.px, b.py, b.pz), b.py < lf.look.y + 2 ? 0.5 : 0);
+    else this.wantLook.set(b.px, b.py + 0.2, b.pz);
+    this.wantFov = 50;
   }
 
   _follow(dt, r) {

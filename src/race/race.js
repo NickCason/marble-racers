@@ -49,6 +49,27 @@ export class Racer {
   }
 }
 
+// move a held ball to (x, y, z), turning it as if it rolled there
+function rollTo(b, x, y, z) {
+  const dx = x - b.px, dz = z - b.pz;
+  const d = Math.hypot(dx, dz);
+  if (d > 1e-5) {
+    // about the axis across its way, by the distance over its radius
+    const ax = dz / d, az = -dx / d, ang = d / b.r;
+    const s = Math.sin(ang / 2), c = Math.cos(ang / 2);
+    const rx = ax * s, rz = az * s;
+    const qx = b.qx, qy = b.qy, qz = b.qz, qw = b.qw;
+    b.oqx = qx; b.oqy = qy; b.oqz = qz; b.oqw = qw;
+    b.qx = c * qx + rx * qw + 0 * qz - rz * qy;
+    b.qy = c * qy - rx * qz + 0 * qw + rz * qx;
+    b.qz = c * qz + rx * qy - 0 * qx + rz * qw;
+    b.qw = c * qw - rx * qx - 0 * qy - rz * qz;
+    const l = Math.hypot(b.qx, b.qy, b.qz, b.qw) || 1;
+    b.qx /= l; b.qy /= l; b.qz /= l; b.qw /= l;
+  }
+  b.px = b.sx = x; b.py = b.sy = y; b.pz = b.sz = z;
+}
+
 // share of a rescue spent with the drone coming down to the marble
 export const RESCUE_GRAB = 0.18;
 
@@ -186,7 +207,10 @@ export class Race {
       return;
     }
     if (this.state !== 'running') {
-      if (this.state === 'done') this._rescues(dt);
+      if (this.state === 'done') {
+        for (const r of this.racers) if (r.finished && !r.rescue) this._cupWatch(r, dt);
+        this._rescues(dt);
+      }
       return;
     }
     const tr = this.track;
@@ -246,7 +270,10 @@ export class Race {
       } else {
         r.lostFor += dt;
       }
-      if (r.finished) continue;
+      if (r.finished) {
+        this._cupWatch(r, dt);
+        continue;
+      }
       // fell off: no piece for a while, or far below the track
       if (r.lostFor > 0.7 || b.py < tr.minY - 4) {
         this._startRescue(r, 'off');
@@ -361,45 +388,96 @@ export class Race {
     return true;
   }
 
-  // The cup and the lap lift. A marble in the cup drops into the drain when
-  // it rolls over it (or after a few seconds anywhere in the cup), waits for
-  // the next free section, then rides the lift and is set down in the start
-  // tray to begin its next lap.
+  // The cup and the lap lift. A marble that's finished a lap rolls about
+  // the cup, drawn toward the drain in the middle; when its turn comes (the
+  // order the lap ended in) and it's over the drain, it drops straight down
+  // into it - falling faster as it goes - and the lift carries it on at the
+  // speed it was falling, easing up to its own speed. It's set down in the
+  // start tray to begin its next lap, slowing as it gets there.
   _lift(dt) {
     const L = this.track.lift;
     if (!L || this.laps < 2) return;
     const dr = L.drain;
-    // boarding, in the order the lap ended
+    const B = this.track.bowl;
     const waiting = this.racers.filter((r) => r.lapping).sort((a, b) => a.lapping.crossT - b.lapping.crossT);
-    // nobody boards ahead of a marble that finished the lap before it
-    let blocked = false;
+    // the last one on: the next boards once it's a section along
+    const lastOn = this._liftLast && this._liftLast.ride ? this._liftLast.ride.d : Infinity;
+    const D = B && B.shape ? B.shape.depth ?? 0.8 : 0.8;
+    const floorY = (rho, r) => (B ? B.cy + D * Math.min(1, rho / B.R) ** 2 + r : dr.y + r);
+    let first = true; // the first in line not yet on its way down
+    let swirling = false; // one at a time swirls down to the drain
+    for (const r of waiting) if (r.lapping.guide) swirling = true;
     for (const r of waiting) {
       const b = r.ball;
-      const near = Math.hypot(b.px - dr.x, b.pz - dr.z) < dr.r + 0.3 && b.py < dr.y + 1.2;
-      if (!r.lapping.inDrain && (near || this.t - r.lapping.t0 > 2.5)) {
-        r.lapping.inDrain = true;
+      const q = r.lapping;
+      if (q.guide) {
+        // swirling down to the drain along the floor of the cup, rolling
+        const g = q.guide;
+        g.t += dt;
+        const u = Math.min(1, g.t / g.dur);
+        const e = u * u * (3 - 2 * u);
+        const rho = g.rho * (1 - e);
+        const a = g.a + g.turn * e;
+        const x = dr.x + Math.cos(a) * rho, z = dr.z + Math.sin(a) * rho;
+        const y = u < 1 ? floorY(rho, b.r) : dr.y + b.r;
+        rollTo(b, x, y, z);
+        if (u >= 1) {
+          q.guide = null;
+          q.sink = { t: 0, x, y, z, v: 1.5 };
+        }
+        first = false;
+        continue;
+      }
+      if (q.sink) {
+        // dropping into the drain, faster and faster; at the bottom it's
+        // on the lift (or waits there for a free section)
+        const f = q.sink;
+        f.t += dt;
+        const y0 = dr.y - 0.1;
+        if (f.y > y0) {
+          f.v += 14 * dt;
+          f.y = Math.max(y0, f.y - f.v * dt);
+          const k = Math.min(1, f.t / 0.18);
+          const x = f.x + (dr.x - f.x) * k, z = f.z + (dr.z - f.z) * k;
+          rollTo(b, x, f.y, z);
+        } else f.v = 0;
+        b.vx = 0; b.vy = -f.v; b.vz = 0;
+        if (f.y <= y0 && lastOn > L.spacing && this._liftLast !== r) {
+          r.lapping = null;
+          r.ride = { d: 0, v: f.v };
+          this._liftLast = r;
+          this.emit('lift', { racer: r });
+          return; // (one on per frame: lastOn is stale now)
+        }
+        first = false;
+        continue;
+      }
+      const dx = dr.x - b.px, dz = dr.z - b.pz;
+      const rho = Math.hypot(dx, dz);
+      const inCup = B && Math.hypot(b.px - B.cx, b.pz - B.cz) < B.R + 0.2 && b.py - B.cy < B.top + 1;
+      if (first && !swirling && inCup && b.inContact && this.t >= this.liftNext) {
+        // its turn: off it goes, round and down into the drain
+        this.liftNext = this.t + 0.35;
         b.frozen = true;
         b.ghost = true;
         b.vx = b.vy = b.vz = 0;
         b.wx = b.wy = b.wz = 0;
-        r.lapping.from = [b.px, b.py, b.pz];
-        r.lapping.tDrain = this.t;
+        const a = Math.atan2(b.pz - dr.z, b.px - dr.x);
+        q.guide = { t: 0, dur: 0.3 + Math.min(0.5, rho * 0.08), rho, a, turn: (rho > 0.8 ? 1.4 : 0.3) * (this.rand() < 0.5 ? 1 : -1) };
+        swirling = true;
+        first = false;
+        continue;
       }
-      if (r.lapping.inDrain) {
-        // sink into the drain while waiting for a section
-        const k = Math.min(1, (this.t - r.lapping.tDrain) / 0.35);
-        const f = r.lapping.from;
-        const x = f[0] + (dr.x - f[0]) * k, y = f[1] + (dr.y - 0.1 - f[1]) * k, z = f[2] + (dr.z - f[2]) * k;
-        b.px = b.sx = x; b.py = b.sy = y; b.pz = b.sz = z;
-        if (k >= 1 && !blocked && this.t >= this.liftNext) {
-          this.liftNext = this.t + L.spacing / L.speedAt(0);
-          r.lapping = null;
-          r.ride = { d: 0 };
-          this.emit('lift', { racer: r });
-          continue;
-        }
+      // the rest wait round it, the hole kept clear (and the first in line,
+      // still on its way in from the chute, comes on in)
+      if (inCup && rho > 0.05) {
+        let pull = 0;
+        if (rho > 2.1) pull = 1.5;
+        else if (rho < 1.7) pull = -3;
+        b.vx += (dx / rho) * pull * dt;
+        b.vz += (dz / rho) * pull * dt;
       }
-      blocked = true;
+      first = false;
     }
     // riding
     const p = {};
@@ -408,7 +486,13 @@ export class Race {
       if (!q) continue;
       const b = r.ball;
       L.at(q.d, p);
-      const v = L.speedAt(p.dy);
+      // its own speed, eased into from the drop, and eased down again to
+      // the speed it's set down at as it nears the start tray
+      const rel = L.release;
+      const want = Math.min(L.speedAt(p.dy), (rel.speed ?? 2) + (L.length - q.d) * 3.5);
+      if (q.v === undefined) q.v = want;
+      q.v += (want - q.v) * Math.min(1, dt * 2.6);
+      const v = q.v;
       q.d += v * dt;
       L.at(q.d, p);
       b.px = b.sx = p.x; b.py = b.sy = p.y; b.pz = b.sz = p.z;
@@ -471,6 +555,41 @@ export class Race {
     this.emit('rescue', { racer: r, why, at: r.best, piece: this.track.pieceIndexAt(r.best) });
   }
 
+  // A finisher belongs in the cup. One that bounces out of it (or off
+  // the chute on its way there) is fetched back by a drone.
+  _cupWatch(r, dt) {
+    const B = this.track.bowl;
+    if (!B || r.lapping || r.ride) return;
+    const b = r.ball;
+    const rho = Math.hypot(b.px - B.cx, b.pz - B.cz);
+    const y = b.py - B.cy;
+    const inCup = rho < B.R + 0.1 && y > B.bottom - 0.6 && y < B.top + 1.2;
+    if (inCup) {
+      r.cupIn = true;
+      r.cupOut = 0;
+      return;
+    }
+    // (still on its way down the chute: not out yet)
+    if (!r.cupIn && (this.t - r.finishTime < 6 || r.lostFor < 0.7)) return;
+    r.cupOut = (r.cupOut || 0) + dt;
+    if (r.cupOut > 0.9 || b.py < this.track.minY - 2) this._returnToCup(r);
+  }
+
+  _returnToCup(r) {
+    const B = this.track.bowl, b = r.ball;
+    const a = this.rand() * Math.PI * 2, rr = B.R * 0.5 * Math.sqrt(this.rand());
+    const to = { x: B.cx + Math.cos(a) * rr, y: B.cy + B.top * 0.6 + b.r, z: B.cz + Math.sin(a) * rr, dx: 0, dy: 0, dz: 0, s: r.s };
+    const dist = Math.hypot(to.x - b.px, to.y - b.py, to.z - b.pz);
+    r.rescue = { t: 0, dur: Math.min(1.2, 0.8 + dist * 0.012), from: [b.px, b.py, b.pz], to, why: 'cup', cup: true };
+    r.cupOut = 0;
+    r.cupIn = false;
+    r.cupReturns = (r.cupReturns || 0) + 1;
+    b.frozen = true;
+    b.ghost = true;
+    b.vx = b.vy = b.vz = 0;
+    b.wx = b.wy = b.wz = 0;
+  }
+
   _rescues(dt) {
     for (const r of this.racers) {
       const q = r.rescue;
@@ -495,6 +614,8 @@ export class Race {
         b.ghost = false;
         b.setPos(to.x, to.y, to.z);
         b.vx = to.dx * 2.5; b.vy = to.dy * 2.5; b.vz = to.dz * 2.5;
+        // (set back in the cup: it's finished, nothing else to update)
+        if (q.cup) continue;
         r.s = to.s;
         r.progress = r.lap * this.lapLen + to.s;
         r.best = Math.max(r.best, to.s);

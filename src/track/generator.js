@@ -1635,7 +1635,8 @@ class Generator {
         const step = this.begin('finish');
         const t = step.turtle;
         const L = 16;
-        const ch = this.addChannel(step, B.straight(t, L, -3 * DEG), this.profileFor('std'), { kind: 'finish', feature: 'FINISH' });
+        // (a runout after the line: they slow before the drop into the cup)
+        const ch = this.addChannel(step, B.straight(t, L, -3 * DEG), this.profileFor('std'), { kind: 'finish', feature: 'FINISH', brakeFrom: 8.8 });
         step.finishLocal = 8;
         step.finishPiece = ch;
         const e = t.frame();
@@ -1651,7 +1652,8 @@ class Generator {
         const k = Math.min(1, room / 2.7);
         const depth = 1.2 * k, rimH = 1.5 * k;
         const cy = e.p[1] - 0.35 - depth - rimH;
-        const bowl = new Revolution(cx, cy, cz, { kind: 'bowl', R, depth, rimH, lip: 0.55 }, { color: this.nextColor(), crrMul: 14, glassRim: true });
+        // (padded: a marble that hits its wall or floor stays in)
+        const bowl = new Revolution(cx, cy, cz, { kind: 'bowl', R, depth, rimH, lip: 0.55 }, { color: this.nextColor(), crrMul: 14, glassRim: true, rimE: 0.12, floorE: 0.4 });
         step.route.push(bowl);
         step.g1 += bowl.len;
         this.cylinderSpheres(cx, cz, R + 0.5, cy, cy + depth + rimH + 0.5, step.g1, step.spheres);

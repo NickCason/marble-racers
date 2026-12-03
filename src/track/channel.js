@@ -34,6 +34,9 @@ export class Channel {
     this.blend = opts.blend || ((x) => x);
     this.boost = opts.boost || 0;
     this.boostRange = opts.boostRange || [0, 1];
+    // a runout from here on (the finish chute after the line): grippy and
+    // draggy, so marbles slow down before they drop into the cup
+    this.brakeFrom = opts.brakeFrom ?? null;
     this.spin = opts.spin || 0;
     this.material = opts.material || 'plastic';
     this.color = opts.color ?? 0;
@@ -182,7 +185,10 @@ export class Channel {
         vsy += vx2 * f.ny + vy2 * f.by;
         vsz += vx2 * f.nz + vy2 * f.bz;
       }
-      world.contact(b, nx, ny, nz, depth, vsx, vsy, vsz, this.tag, 1, this.boost ? 1.6 : 1);
+      if (this.brakeFrom !== null && f.s > this.brakeFrom) {
+        const k = Math.min(1, (f.s - this.brakeFrom) / 1.5);
+        world.contact(b, nx, ny, nz, depth, vsx, vsy, vsz, this.tag, 1, 1 + k * 0.4, 1 + k * 7);
+      } else world.contact(b, nx, ny, nz, depth, vsx, vsy, vsz, this.tag, 1, this.boost ? 1.6 : 1);
     }
   }
 
