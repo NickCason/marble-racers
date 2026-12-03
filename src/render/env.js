@@ -69,6 +69,12 @@ export const SKIES = {
     sun: 0xfff0f6, sunDir: [0.45, 0.5, 0.35], sunI: 2.7,
     hemiSky: 0xffe0f2, hemiGround: 0xd986b0, hemiI: 1.2, fog: 0xffdcef, clouds: 1, hills: 0xff8fc4,
   },
+  // under an ash cloud, lit orange from below by the lava
+  volcano: {
+    zenith: 0x2a1c22, horizon: 0xb8583a, ground: 0x4a4140, groundFar: 0x4b3732,
+    sun: 0xffc49a, sunDir: [0.42, 0.45, -0.48], sunI: 2.5,
+    hemiSky: 0xffb08a, hemiGround: 0x4a2416, hemiI: 1.05, fog: 0x6a3a2e, clouds: 0.7, hills: 0x2e2220,
+  },
   // the menus' workshop (render/workshop.js): its "sun" is the warm desk
   // lamp, up front to the left
   workshop: {

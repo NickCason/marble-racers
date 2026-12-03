@@ -13,6 +13,7 @@ import { TrackView, CUT } from '../render/trackView.js';
 import { TrackBuild } from '../render/trackBuild.js';
 import { updateCaustics, clearCaustics, withCaustics } from '../render/caustics.js';
 import { RescueDrones } from '../render/drone.js';
+import { Soot } from '../render/soot.js';
 import { Post } from '../render/post.js';
 import { GlassPass } from '../render/glassPass.js';
 import { MarbleView } from '../render/marbleView.js';
@@ -53,7 +54,7 @@ export class RaceStage {
     const sky = cfg.sky || sc.sky || rng.weighted(sc.skies);
     this.env = new Environment(app.renderer, this.scene, sky);
     this.world = new World();
-    this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium' });
+    this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium', scene: cfg.trackScene || undefined });
     this.laps = cfg.laps || 1;
     // what the course is made of: the chosen theme, or the scene's own
     this.theme = themeFor(cfg.theme, this.sceneKind);
@@ -72,6 +73,8 @@ export class RaceStage {
 
     clearCaustics();
     this.drones = new RescueDrones(this.scene);
+    // the volcano's soot along the channels, for marbles to puff aside
+    this.soot = this.sceneKind === 'volcano' ? new Soot(this.scene, this.track) : null;
     this.views = this.race.racers.map((r) => {
       const v = new MarbleView(r.def, this.env);
       v.setRadius(r.ball.r);
@@ -201,7 +204,7 @@ export class RaceStage {
     const { game, cfg } = this;
     game.showScreen(this.hud.root);
     this.hud.showIntro(this.track.name, cfg.ownerName);
-    const where = { beach: ' at the beach', snow: ' in the snow', space: ' in outer space', candy: ' in Candy Land', desert: ' in the desert' }[this.sceneKind] || '';
+    const where = { beach: ' at the beach', snow: ' in the snow', space: ' in outer space', candy: ' in Candy Land', desert: ' in the desert', volcano: ' at the volcano' }[this.sceneKind] || '';
     game.announcer.say(cfg.ownerName ? `Welcome to ${this.track.name}${where}! ${cfg.ownerName}'s very own track!` : `Welcome to ${this.track.name}${where}!`, 2);
   }
 
@@ -471,6 +474,11 @@ export class RaceStage {
         v.cart.visible = !!r.ride;
         if (r.ride) v.cart.position.set(r.ball.px, r.ball.py - r.ball.r - 0.07, r.ball.pz);
       }
+    }
+    if (this.soot) {
+      if (!this._balls) this._balls = this.race.racers.map((r) => r.ball);
+      this.soot.visible = this.phase !== 'build';
+      this.soot.update(this.phase === 'build' ? 0 : dt * this.speed, this._balls, this.camera, this.app.height * this.app.renderer.getPixelRatio());
     }
     // rescue drones fly above the marbles they carry
     this.drones.update(dt, this.race.racers, (type, b) => {
@@ -761,6 +769,7 @@ export class RaceStage {
   dispose() {
     this.disposed = true;
     if (this.build) this.build.dispose();
+    if (this.soot) this.soot.dispose();
     if (this.post) this.post.dispose();
     CUT.uCutOn.value = 0;
     clearCaustics();

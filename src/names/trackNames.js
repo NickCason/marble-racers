@@ -260,10 +260,11 @@ export const SCENE_WORDS = {
   space: { adj: ['Cosmic', 'Lunar', 'Orbital', 'Starry', 'Galactic', 'Rocket'], noun: ['Moonbase', 'Crater', 'Galaxy', 'Orbit', 'Nebula', 'Asteroid'] },
   candy: { adj: ['Sugar', 'Candy', 'Gumdrop', 'Lollipop', 'Sweet', 'Sprinkle'], noun: ['Sweet Shop', 'Lollipop Lane', 'Gumdrop Hill', 'Fudge Falls', 'Candy Town', 'Jellybean'] },
   desert: { adj: ['Dusty', 'Cactus', 'Canyon', 'Sunbaked', 'Tumbleweed', 'Mirage'], noun: ['Canyon', 'Mesa', 'Dunes', 'Gulch', 'Oasis', 'Badlands'] },
+  volcano: { adj: ['Lava', 'Molten', 'Smoky', 'Ember', 'Fiery', 'Sooty', 'Rumbling'], noun: ['Volcano', 'Crater', 'Lava Flow', 'Magma Pit', 'Ash Fields', 'Fire Mountain'] },
 };
 
 // named places don't take "the"
-const PROPER = new Set(['Clover Hill', 'Daisy Dell', 'Moonbase', 'Lollipop Lane', 'Gumdrop Hill', 'Fudge Falls', 'Candy Town', 'Jellybean', 'Ice Palace']);
+const PROPER = new Set(['Clover Hill', 'Daisy Dell', 'Moonbase', 'Lollipop Lane', 'Gumdrop Hill', 'Fudge Falls', 'Candy Town', 'Jellybean', 'Ice Palace', 'Fire Mountain']);
 
 const TRACK_NOUNS = {
   short: ['Dash', 'Sprint', 'Zip', 'Scramble', 'Scurry', 'Hop'],

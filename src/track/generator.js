@@ -1309,7 +1309,7 @@ class Generator {
     const track = new Track(this.world);
     track.seed = this.seed;
     // named after what's on it and where it is (names/trackNames.js)
-    track.name = trackName(this.seed, { features: { ...this.counts }, scene: defaultScene(this.seed), length: this.opts.length || 'medium' });
+    track.name = trackName(this.seed, { features: { ...this.counts }, scene: this.opts.scene || defaultScene(this.seed), length: this.opts.length || 'medium' });
     let gate = null;
     for (const step of this.steps) {
       for (const p of step.route) track.addRoute(p);

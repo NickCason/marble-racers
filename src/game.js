@@ -9,7 +9,7 @@ import { RaceStage } from './stage/raceStage.js';
 import { Sound, Announcer } from './audio/audio.js';
 import { chipFor } from './marbles/thumbs.js';
 import { SCENES, SCENE_ORDER } from './render/env.js';
-import { defaultScene } from './scenes.js';
+import { newTrackScene } from './scenes.js';
 import { TRACK_THEMES, THEME_ORDER } from './render/themes.js';
 import { SKINS, fromSkin, randomMarble } from './marbles/catalog.js';
 import { marbleName } from './names/marbleNames.js';
@@ -158,6 +158,13 @@ export class Game {
     return promise;
   }
 
+  // a brand-new track: its own scene is picked now (the generator names it
+  // for that place)
+  newTrackJob(racers, length) {
+    const seed = randomSeed();
+    return this.buildTrack(seed, { racers, length, scene: newTrackScene(seed) });
+  }
+
   newTrackRecord(profile, built, length) {
     return {
       id: 't' + Date.now().toString(36),
@@ -261,8 +268,7 @@ export class Game {
       }
       const p = store.addProfile(name.slice(0, 14), color);
       // start making their very own track now, while they pick a marble
-      const seed = randomSeed();
-      p._pendingTrack = this.buildTrack(seed, { racers: 12, length: 'medium' });
+      p._pendingTrack = this.newTrackJob(12, 'medium');
       this.pickFirst(p);
     };
     input.addEventListener('keydown', (e) => e.key === 'Enter' && go());
@@ -378,7 +384,7 @@ export class Game {
 
   // their very own track, then straight into the first race
   async firstTrack(p, def) {
-    const job = p._pendingTrack || this.buildTrack(randomSeed(), { racers: 12, length: 'medium' });
+    const job = p._pendingTrack || this.newTrackJob(12, 'medium');
     delete p._pendingTrack;
     this.announcer.say(`Let's build ${p.name}'s very own track!`, 2);
     this.startRace({ profile: p, job, picked: [def], count: store.settings.racers || 12, length: 'medium', first: true });
@@ -650,11 +656,12 @@ export class Game {
     };
     if (o.track) {
       const track = o.track;
-      this._raceStage({ ...base, seed: track.seed, length: track.length, build: { mode: 'print' }, onDone: (results) => this.results(results, o, track) });
+      // (a track saved with its own scene goes there unless one was picked)
+      this._raceStage({ ...base, scene: base.scene || track.scene || null, trackScene: track.scene || null, seed: track.seed, length: track.length, build: { mode: 'print' }, onDone: (results) => this.results(results, o, track) });
       return;
     }
     const length = o.length || 'medium';
-    const job = o.job || this.buildTrack(randomSeed(), { racers: Math.max(12, o.count), length });
+    const job = o.job || this.newTrackJob(Math.max(12, o.count), length);
     this._raceNewTrack(o, base, job, length);
   }
 
@@ -686,11 +693,14 @@ export class Game {
     let rec = null;
     let showing = job.seed;
     let validated = false;
-    // the place stays the same from one design to the next
-    const scene = base.scene || defaultScene(job.seed);
+    // the track's own place (saved with it); the race goes there unless
+    // another was picked, and it stays the same from one design to the next
+    const own = (job.opts && job.opts.scene) || newTrackScene(job.seed);
+    const scene = base.scene || own;
     const cfgFor = (seed, fast) => ({
       ...base,
       scene,
+      trackScene: own,
       seed,
       length,
       build: { mode: 'search', fast, validated },
@@ -714,12 +724,12 @@ export class Game {
       if (!built.ok) {
         // nothing passed: one more go with a fresh design
         if (attempt < 1) {
-          const job2 = this.buildTrack(randomSeed(), job.opts);
+          const job2 = this.newTrackJob(job.opts.racers, length);
           stage.buildFail(() => this._raceNewTrack(o, { ...base, scene }, job2, length, attempt + 1));
         } else this.home();
         return;
       }
-      rec = store.addTrack(p, this.newTrackRecord(p, built, length));
+      rec = store.addTrack(p, { ...this.newTrackRecord(p, built, length), scene: own });
       validated = true;
       if (built.seed === showing) stage.buildPass();
       else show(built.seed);

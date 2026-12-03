@@ -101,6 +101,18 @@ export const TRACK_THEMES = {
     accent: 0x22ffd5,
     slime: 0xff2bd6,
   },
+  lava: {
+    label: 'Lava rock',
+    // grey basalt and black obsidian, glowing orange trim, amber glass
+    colors: [0x5a5050, 0x2a2426, 0x7a685e, 0x3e3436, 0x6b5a52],
+    finish: { rough: 0.3, clearcoat: 0.8 },
+    glass: { tint: 0xff8a2a, share: 0.12, amt: 0.14 },
+    metal: { color: 0x9a9fa9, share: 0.1 },
+    support: 0x2a2426,
+    accent: 0xff6a1a,
+    accentGlow: 0.9,
+    slime: 0xff5a10,
+  },
   gold: {
     label: 'Black & gold',
     colors: [0x1c1f2a, 0x2a2e3e, 0x13151d],
@@ -111,10 +123,10 @@ export const TRACK_THEMES = {
     slime: 0xffc94a,
   },
 };
-export const THEME_ORDER = ['toybox', 'moon', 'ice', 'candy', 'beach', 'canyon', 'jungle', 'neon', 'gold'];
+export const THEME_ORDER = ['toybox', 'workshop', 'moon', 'ice', 'candy', 'beach', 'canyon', 'jungle', 'neon', 'gold', 'lava'];
 
 // each scene's own theme
-export const SCENE_THEME = { meadow: 'toybox', beach: 'beach', snow: 'ice', space: 'moon', candy: 'candy', desert: 'canyon' };
+export const SCENE_THEME = { meadow: 'toybox', beach: 'beach', snow: 'ice', space: 'moon', candy: 'candy', desert: 'canyon', volcano: 'lava' };
 
 export function themeFor(id, sceneKind) {
   return TRACK_THEMES[id] || TRACK_THEMES[SCENE_THEME[sceneKind]] || TRACK_THEMES.toybox;

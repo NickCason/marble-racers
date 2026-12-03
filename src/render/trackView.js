@@ -198,7 +198,7 @@ export class TrackView {
         kind === 'glass' ? glassMat()
         : kind === 'metal' ? metalMat(th.metal ? th.metal.color : undefined)
         : kind === 'support' ? withCutaway(new THREE.MeshStandardMaterial({ color: th.support, roughness: 0.6, metalness: 0.1 }))
-        : kind === 'accent' ? plasticMat(th.accent, th.finish)
+        : kind === 'accent' ? plasticMat(th.accent, th.accentGlow ? { ...th.finish, glow: th.accentGlow } : th.finish)
         : plasticMat(th.colors[color % th.colors.length], th.finish);
     }
     return this.mats[key];
