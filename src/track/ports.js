@@ -94,10 +94,12 @@ export function linkMatches(out, inn) {
     const pe = out.prof, pb = inn.prof;
     if (pb.closed && pe.closed) return { ok: near(pe.w, pb.w, 0.06), why: 'closed into closed: widths differ' };
     if (pb.closed) return { ok: pb.w >= Math.min(pe.w, 99) - 0.06 || pb.w >= 3.5, why: 'bell mouth narrower than the chute' };
-    if (pe.kind === 'box') return { ok: near(pe.w, pb.w, 0.06) && pb.h >= pe.h - 0.12, why: 'out of a tunnel: not as wide or tall' };
+    // out of a closed piece the channel carries on as its lower half, split
+    // open: as wide, walls up to at least its middle (a box: its walls on)
+    if (pe.kind === 'box') return { ok: near(pe.w, pb.w, 0.06) && pb.h >= pe.h / 2 - 0.06, why: 'out of a tunnel: not as wide or tall' };
     if (pe.closed) {
       const round = pb.kind === 'half' || pb.kind === 'hex' || pb.kind === 'v' || (pb.kind === 'u' && pb.params.roundOK);
-      return { ok: near(pe.w, pb.w, 0.06) && pb.h >= pe.h - 0.12 && round, why: 'out of a tube: not as wide, tall or round' };
+      return { ok: near(pe.w, pb.w, 0.06) && pb.h >= pe.h / 2 - 0.06 && round, why: 'out of a tube: not as wide, tall or round' };
     }
     return { ok: near(pe.w, pb.w, 0.06) && near(pe.h, pb.h, 0.1), why: 'open ends differ' };
   }
@@ -123,8 +125,8 @@ export function linksOf(track) {
 // ends as (pe) and its own (pb); null if they already match. The channel
 // blends from it into its own over its first few units (track/channel.js
 // meld), so the walls, floor and rims meet edge to edge:
-//   out of a tube    walls as tall as the tube, a bottom as round as it
-//                    and as wide (a half-tube that opens out)
+//   out of a tube    a bottom as round as it and as wide, walls up to its
+//                    middle (the tube split open along its length)
 //   into a tube      a bell mouth as wide as the channel that feeds it
 //   open into open   width, height and the bottom's roundness carried over
 export function meldFrom(pe, pb) {
@@ -138,19 +140,20 @@ export function meldFrom(pe, pb) {
     const w = pe.closed ? pe.w : Math.max(pb.w, Math.min(pe.w, pb.w + 1.4));
     return Math.abs(w - pb.w) < 0.05 ? null : makeProfile(pb.kind, { ...P, w });
   }
+  // out of a closed piece: its lower half carries on, split open - walls up
+  // to its middle (or the channel's own, if taller)
+  const mid = (q) => q.h / 2 + 0.05;
   if (pe.kind === 'box') {
-    // out of a square tunnel: its walls carried on, as tall
-    if (pb.kind === 'u') return makeProfile('u', { ...P, w: pe.w, h: Math.max(pb.h, pe.h), rf: pe.params.rf ?? 0.45 });
-    if (pb.kind === 'half' || pb.kind === 'v' || pb.kind === 'hex') return makeProfile(pb.kind, { ...P, w: pe.w, h: Math.max(pb.h, pe.h) });
+    if (pb.kind === 'u') return makeProfile('u', { ...P, w: pe.w, h: Math.max(pb.h, mid(pe)), rf: pe.params.rf ?? 0.45 });
+    if (pb.kind === 'half' || pb.kind === 'v' || pb.kind === 'hex') return makeProfile(pb.kind, { ...P, w: pe.w, h: Math.max(pb.h, mid(pe)) });
     return null;
   }
   if (pe.closed) {
-    // out of a tube
-    if (pb.kind === 'u') return makeProfile('u', { ...P, w: pe.w, h: Math.max(pb.h, pe.h), rf: pe.w / 2 - 0.02, roundOK: true });
-    if (pb.kind === 'half') return makeProfile('half', { ...P, w: pe.w, h: Math.max(pb.h, pe.h) });
-    if (pb.kind === 'hex') return makeProfile('hex', { ...P, w: pe.w, h: Math.max(pb.h, pe.h - 0.06) });
+    if (pb.kind === 'u') return makeProfile('u', { ...P, w: pe.w, h: Math.max(pb.h, mid(pe)), rf: pe.w / 2 - 0.02, roundOK: true });
+    if (pb.kind === 'half') return makeProfile('half', { ...P, w: pe.w, h: Math.max(pb.h, mid(pe)) });
+    if (pb.kind === 'hex') return makeProfile('hex', { ...P, w: pe.w, h: Math.max(pb.h, mid(pe)) });
     // (a vee as deep as the tube is round)
-    if (pb.kind === 'v') return makeProfile('v', { ...P, w: pe.w, h: Math.max(pb.h, pe.h), d: pe.w * 0.45 });
+    if (pb.kind === 'v') return makeProfile('v', { ...P, w: pe.w, h: Math.max(pb.h, mid(pe)), d: pe.w * 0.45 });
     return null;
   }
   if (pb.kind === 'v') return makeProfile('v', { ...P, w: pe.w, h: pe.h });
@@ -161,7 +164,8 @@ export function meldFrom(pe, pb) {
   return null;
 }
 
-// how long a meld takes: a few units, never most of a short piece
+// how long a meld takes: long and gentle (a change in wall height reads as
+// a swell, not a pinch), never more than half a short piece
 export function meldLength(len) {
-  return Math.max(0.8, Math.min(3.5, len * 0.45));
+  return Math.max(0.8, Math.min(6, len * 0.5));
 }

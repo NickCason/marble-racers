@@ -34,7 +34,8 @@ const G_EFF = 20; // 2 g / (1 + k) for a solid marble: v^2 gained per unit drop
 export const PROFILES = {
   std: () => makeProfile('u', { w: 2.8, h: 1.05, rf: 0.5 }),
   half: () => makeProfile('half', { w: 2.8, h: 1.15 }),
-  tube: () => makeProfile('tube', { w: 2.2 }),
+  // (as wide as the open channels: no pinch or bell at every tube)
+  tube: () => makeProfile('tube', { w: 2.8 }),
   rails: () => makeProfile('rails', { w: 2.6, h: 1.1, t: 0.1, rr: 0.04, g: 0.36 }),
 };
 
@@ -103,13 +104,27 @@ class Occ {
 
 // ---------------------------------------------------------------------------
 export function generateTrack(world, seed, opts = {}) {
-  const gen = new Generator(world, seed, opts);
   // honey mode: every channel a hexagon (physics/profile.js)
   setProfileStyle(opts.honey ? 'honey' : null);
   try {
-    const track = gen.build();
-    track.honey = !!opts.honey;
-    return track;
+    // a seed that doesn't work out (a saved track, once the generator has
+    // changed under it) makes the nearest one that does - the same one
+    // every time - so a track always races, never hangs the loading
+    // screen. (Nothing reaches the world until a build succeeds.)
+    let err = null;
+    for (let k = 0; k < 8; k++) {
+      try {
+        // (named for the scene the seed itself gives: RaceStage's)
+        const o = k && !opts.scene ? { ...opts, scene: defaultScene(String(seed)) } : opts;
+        const track = new Generator(world, k ? `${seed}~${k}` : seed, o).build();
+        track.seed = String(seed);
+        track.honey = !!opts.honey;
+        return track;
+      } catch (e) {
+        err = e;
+      }
+    }
+    throw err;
   } finally {
     setProfileStyle(null);
   }

@@ -246,6 +246,7 @@ export class TrackView {
     this.finish();
     if (this.laps > 1 && this.track.lift) this.lift(this.track.lift);
     this.joints();
+    this.lips();
     this.extraObjs = this.group.children.slice(n1);
     // textured surfaces follow a channel's path; everything else (bowls,
     // boards, posts) takes the projected version. And every plain material
@@ -275,21 +276,71 @@ export class TrackView {
       if (prof.kind === 'rails' || (a.profile && a.profile.kind === 'rails')) continue;
       const same = a.color === b.color && a.profile.kind === b.profile.kind && this.styleOf(a) === this.styleOf(b);
       if (same) continue;
-      this._joint(style, b, prof, a.color, b.color, k++, th);
+      this._joint(style, b, prof, a.color, b.color, k++, th, a);
     }
   }
 
-  _joint(style, b, prof, colA, colB, k, th) {
-    const len = Math.min(0.34, b.len * 0.3);
+  // A collar where two pieces meet: astride the seam (half on each), sized
+  // to the bigger of the two over its length - so neither end pokes through
+  // it as one changes shape into the other - hugging the outside.
+  // A rolled lip on every channel end that meets the air (a drop, a jump)
+  // or something that isn't a channel (a funnel's rim, a board, the finish
+  // bowl): a finished edge instead of the wall's raw cut.
+  lips() {
+    const r = this.track.route;
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i];
+      if (p.type !== 'channel' || p.hidden || p.spin || !p.path || p.len < 0.6) continue;
+      if (p.profile.kind === 'rails') continue;
+      const look = this.mat(this.styleOf(p), p.color);
+      const prev = r[i - 1], next = r[i + 1];
+      if (!prev || prev.type !== 'channel') this._lip(p, 0, look);
+      if (!next || next.type !== 'channel') this._lip(p, 1, look);
+    }
+  }
+
+  _lip(p, end, mat) {
+    const L = 0.13;
+    const s0 = end ? p.len - L : 0;
     const fr = (s) => {
-      const f = b.frameAtS(s);
+      const f = p.frameAtS(s);
       return { p: [f.px, f.py, f.pz], t: [f.tx, f.ty, f.tz], n: [f.nx, f.ny, f.nz], b: [f.bx, f.by, f.bz] };
     };
-    const P = Path.fromFrames([fr(0), fr(len / 2), fr(len)]);
-    const grow = 0.09;
-    const params = { ...prof.params, t: prof.t + 0.14 };
-    if (prof.kind !== 'tube' && prof.kind !== 'hextube') params.h = prof.h + 0.06;
-    params.w = prof.w + grow * 2;
+    const P = Path.fromFrames([fr(s0), fr(s0 + L / 2), fr(s0 + L)]);
+    const prof = p.profileAt ? p.profileAt(end) : p.profile;
+    const params = { ...prof.params, t: prof.t + 0.09, w: prof.w + 0.08 };
+    if (!prof.closed) params.h = prof.h + 0.035;
+    const g = channelGeometry({ path: P, profile: makeProfile(prof.kind, params), len: P.len });
+    const m = this.add(new THREE.Mesh(g, mat));
+    if (p.material === 'glass' || this.styleOf(p) === 'glass') {
+      m.renderOrder = 2;
+      m.layers.set(GLASS_LAYER);
+    }
+  }
+
+  _joint(style, b, prof, colA, colB, k, th, a = null) {
+    const half = Math.min(0.24, b.len * 0.2, a ? a.len * 0.2 : 0.24);
+    const frOf = (piece, s) => {
+      const f = piece.frameAtS(s);
+      return { p: [f.px, f.py, f.pz], t: [f.tx, f.ty, f.tz], n: [f.nx, f.ny, f.nz], b: [f.bx, f.by, f.bz] };
+    };
+    const frames = a && a.frameAtS ? [frOf(a, Math.max(0, a.len - half)), frOf(b, 0), frOf(b, half)] : [frOf(b, 0), frOf(b, half), frOf(b, half * 2)];
+    const P = Path.fromFrames(frames);
+    const len = half * 2;
+    // the envelope: the biggest of the shapes it goes round
+    let W0 = prof.w, H0 = prof.h;
+    const sizes = [b.profileAt ? b.profileAt(Math.min(1, half / b.len)) : b.profile];
+    if (a && a.profileAt) sizes.push(a.profileAt(1));
+    for (const q of sizes) {
+      if (q.kind === prof.kind || !q.closed) {
+        W0 = Math.max(W0, q.w);
+        if (!q.closed) H0 = Math.max(H0, q.h);
+      }
+    }
+    const grow = 0.07;
+    const params = { ...prof.params, t: prof.t + 0.12 };
+    if (prof.kind !== 'tube' && prof.kind !== 'hextube' && prof.kind !== 'box') params.h = H0 + 0.05;
+    params.w = W0 + grow * 2;
     const cp = makeProfile(prof.kind, params);
     const g = channelGeometry({ path: P, profile: cp, len: P.len });
     const look = (n) => this.mat('plastic', n);
@@ -318,7 +369,7 @@ export class TrackView {
       collar.layers.set(GLASS_LAYER);
     }
     // the decorations, round the collar's outside
-    const f = b.frameAtS(len / 2);
+    const f = b.frameAtS(a ? 0 : half);
     const at = (x, y) => new THREE.Vector3(f.px + f.nx * x + f.bx * y, f.py + f.ny * x + f.by * y, f.pz + f.nz * x + f.bz * y);
     const W = cp.w / 2 + 0.05, H = cp.h;
     const sideH = Math.min(H * 0.55, prof.kind === 'tube' || prof.kind === 'hextube' ? cp.w / 2 : H * 0.55);
@@ -328,14 +379,19 @@ export class TrackView {
       return mesh;
     };
     if (style === 'puzzle') {
-      // a jigsaw tab in the last piece's colour, poking into this one
+      // a clip button in the last piece's colour on each side, flush with the
+      // collar (round balls here read as stray marbles)
       const tab = look(colA);
+      const geo = new THREE.CylinderGeometry(0.17, 0.17, 0.07, 20);
+      const rim = new THREE.TorusGeometry(0.17, 0.025, 6, 20);
       for (const sx of [-1, 1]) {
-        const m = add(new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), tab));
-        m.position.copy(at(sx * (W + 0.07), sideH));
-        const neck = add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.16, 10), tab));
-        neck.position.copy(at(sx * (W + 0.0), sideH));
-        neck.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(f.nx, f.ny, f.nz));
+        const dir = new THREE.Vector3(f.nx * sx, f.ny * sx, f.nz * sx);
+        const m = add(new THREE.Mesh(geo, tab));
+        m.position.copy(at(sx * (W + 0.02), sideH));
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        const r2 = add(new THREE.Mesh(rim, look(colB)));
+        r2.position.copy(at(sx * (W + 0.055), sideH));
+        r2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
       }
     } else if (style === 'melt') {
       // glowing drips hanging off it
@@ -383,14 +439,14 @@ export class TrackView {
       // rope wraps: two more rings beside the band
       for (const ds of [-0.12, 0.42]) {
         const fs = b.frameAtS(Math.max(0, Math.min(b.len, len / 2 + ds)));
-        const P2 = Path.fromFrames([fr(Math.max(0, len / 2 + ds - 0.05)), fr(Math.max(0, len / 2 + ds + 0.05))]);
+        const P2 = Path.fromFrames([frOf(b, Math.max(0, len / 2 + ds - 0.05)), frOf(b, Math.max(0, len / 2 + ds + 0.05))]);
         const g2 = channelGeometry({ path: P2, profile: cp, len: P2.len });
         this.add(new THREE.Mesh(g2, mat));
         void fs;
       }
     } else if (style === 'hex') {
       // a black band, like a bee's stripe
-      const P3 = Path.fromFrames([fr(len * 0.35), fr(len * 0.65)]);
+      const P3 = Path.fromFrames([frOf(b, len * 0.35), frOf(b, len * 0.65)]);
       const g3 = channelGeometry({ path: P3, profile: makeProfile(prof.kind, { ...params, w: params.w + 0.04, t: params.t + 0.04 }), len: P3.len });
       this.add(new THREE.Mesh(g3, withCutaway(new THREE.MeshStandardMaterial({ color: 0x1a1208, roughness: 0.5 }))));
     }

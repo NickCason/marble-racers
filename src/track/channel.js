@@ -2,6 +2,7 @@
 // dives, rollers, loops, jump lips, tubes, rails, boost strips and spinning
 // tumbler tubes - they differ only in path, profile and surface motion.
 
+import { makeProfile } from '../physics/profile.js';
 import { Path, newFrame } from '../physics/path.js';
 import { profileContacts, lerpProfile } from '../physics/profile.js';
 
@@ -92,9 +93,23 @@ export class Channel {
         const f = u * u * (3 - 2 * u);
         if (f < 1) base = lerpProfile(this.meld, base, f);
       }
-      p = this._profCache[q] = base;
+      p = this._profCache[q] = this._monoWalls(base, x);
     }
     return p;
+  }
+
+  // The walls never dip and climb back up: their height at x (0..1) is at
+  // least a smooth run from the height it starts at to the height it ends
+  // at. (A meld down from a tall piece into one whose own walls rise again
+  // further on made a V in the wall top.)
+  _monoWalls(p, x) {
+    if (p.closed || p.kind === 'rails') return p;
+    const a = this.meld || this.profile, b = this.profileB || this.profile;
+    if (a.closed || b.closed || a.kind === 'rails' || b.kind === 'rails') return p;
+    const e = x * x * (3 - 2 * x);
+    const hm = a.h + (b.h - a.h) * e;
+    if (p.h >= hm - 1e-3) return p;
+    return makeProfile(p.kind, { ...p.params, h: hm });
   }
 
   // Where is this ball along the piece? Fills `_f` (and _lx/_ly, the ball's
