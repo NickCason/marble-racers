@@ -5,6 +5,7 @@
 // points: every skin can be recoloured, re-patterned and re-finished.
 
 import { RNG } from '../rng.js';
+import { marbleName, setSkinFamilies } from '../names/marbleNames.js';
 
 // ---- pattern + interior ids (must match marbleShader.js) ----------------
 export const PATTERNS = {
@@ -158,6 +159,9 @@ export const SKIN_ORDER = Object.keys(SKINS);
 
 const DEFAULT_FINISH = { rough: 0.22, metal: 0, pearl: 0, frost: 0, glitter: 0, glow: 0, glitterColor: '#ffffff', glowColor: '#ffffff' };
 
+// the namer reads a skin's family (space, sports, critters...)
+setSkinFamilies(Object.fromEntries(Object.entries(SKINS).map(([k, v]) => [k, v.cat])));
+
 // a fresh design from a skin
 export function fromSkin(skinId, extra = {}, seed = Math.random()) {
   const sk = SKINS[skinId] || SKINS.clearie;
@@ -170,7 +174,7 @@ export function fromSkin(skinId, extra = {}, seed = Math.random()) {
   const def = {
     v: 2,
     id: extra.id || 'm' + Math.floor(rng.next() * 1e9).toString(36),
-    name: extra.name || randomName(rng),
+    name: extra.name || '',
     skin: skinId,
     type: sk.type,
     colors,
@@ -187,6 +191,8 @@ export function fromSkin(skinId, extra = {}, seed = Math.random()) {
     record: { races: 0, wins: 0, podiums: 0, best: null },
   };
   if (extra.colors) extra.colors.forEach((c, i) => (def.colors[i] = c));
+  // a name that fits it (after the colours are final)
+  if (!def.name) def.name = marbleName(def, rng);
   return def;
 }
 
@@ -198,12 +204,10 @@ export function makeMarble(style, opts = {}, seed = Math.random()) {
   return d;
 }
 
-const NAME_A = ['Blue', 'Red', 'Zippy', 'Captain', 'Lil', 'Big', 'Super', 'Sir', 'Lady', 'Rocket', 'Turbo', 'Mega', 'Sparkle', 'Thunder', 'Cosmic', 'Lucky', 'Rolling', 'Speedy', 'Wobbly', 'Shiny', 'Mister', 'Princess', 'Professor', 'Baby', 'Disco', 'Ninja', 'Space', 'Jelly'];
-const NAME_B = ['Comet', 'Bolt', 'Pebble', 'Bubbles', 'Blaze', 'Marbles', 'Rollo', 'Zoom', 'Dash', 'Nova', 'Pickle', 'Noodle', 'Biscuit', 'Glimmer', 'Twister', 'Spud', 'Waffles', 'Boulder', 'Gizmo', 'Sprout', 'Nugget', 'Orbit', 'Meteor', 'Jet', 'Taco', 'Muffin', 'Rascal', 'Swirly'];
-
+// names that fit the marble: names/marbleNames.js. randomName() (no marble
+// to go on) stays for old callers.
 export function randomName(rng) {
-  if (rng.chance(0.35)) return rng.pick(NAME_B);
-  return rng.pick(NAME_A) + ' ' + rng.pick(NAME_B);
+  return marbleName({}, rng);
 }
 
 export function hslHex(h, s, l) {
@@ -227,7 +231,8 @@ function randomColors(rng) {
 const KEEP_COLORS = new Set(['ink', 'opal', 'earth', 'gasgiant', 'mars', 'moonball', 'football', 'basketball', 'tennis', 'baseball', 'eightball', 'beachball', 'panda', 'watermelon', 'pumpkin', 'chrome', 'gold', 'rosegold', 'copper', 'brushed', 'titanium', 'snowglobe', 'rainbowbands', 'shells', 'frosted', 'wood', 'agate', 'bricks', 'brickmix', 'eyeball', 'ladybug', 'bee', 'tiger', 'orange', 'sunball', 'moon']);
 
 // A surprising random marble (fills the field; "Surprise me").
-export function randomMarble(seed) {
+// taken: names already in the field, so nobody shares one
+export function randomMarble(seed, taken = null) {
   const rng = new RNG('rand:' + seed);
   const cat = rng.weighted({ glass: 9, painted: 7, metal: 3, shine: 3, stone: 2, space: 3, sports: 2, critters: 4, food: 2, bricks: 3 });
   const skin = rng.pick(SKIN_ORDER.filter((k) => SKINS[k].cat === cat));
@@ -244,6 +249,8 @@ export function randomMarble(seed) {
   if (d.type === 'opaque' && cat === 'painted' && rng.chance(0.15)) d.finish.glitter = rng.float(0.4, 1);
   d.size = d.type === 'bricks' ? rng.pick(['mini', 'mini', 'small']) : rng.pick(['std', 'std', 'std', 'small', 'big', 'big', 'mini', 'mega']);
   if (d.type === 'bricks') d.bricks.n = rng.int(4, 6);
+  // named for how it finally looks (its colours and size changed above)
+  d.name = marbleName(d, rng, taken);
   return d;
 }
 

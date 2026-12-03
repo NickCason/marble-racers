@@ -14,7 +14,8 @@
 import { h, icon } from './dom.js';
 import { colorPicker } from './colorpicker.js';
 import { chipFor } from '../marbles/thumbs.js';
-import { CATEGORIES, SKINS, SKIN_ORDER, PATTERN_MENU, INTERIOR_MENU, GRADIENT_KINDS, BRICK_MODES, fromSkin, randomMarble, randomName, upgradeDef } from '../marbles/catalog.js';
+import { CATEGORIES, SKINS, SKIN_ORDER, PATTERN_MENU, INTERIOR_MENU, GRADIENT_KINDS, BRICK_MODES, fromSkin, randomMarble, upgradeDef } from '../marbles/catalog.js';
+import { marbleName } from '../names/marbleNames.js';
 import { marbleStats, MATERIALS, SIZES } from '../marbles/physics.js';
 import { RNG } from '../rng.js';
 
@@ -27,7 +28,7 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
   const studio = game.studio;
   const isNew = !orig;
   let def = orig ? clone(upgradeDef(orig)) : randomMarble('ws' + Date.now());
-  if (isNew) def.name = randomName(new RNG(Math.random()));
+  if (isNew) def.name = marbleName(def, new RNG(String(Math.random())));
   game.useStudio();
   studio.single(def, { color: profileColor });
   const view = () => studio.views[0];
@@ -358,7 +359,7 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
   function name() {
     const inp = h('input', { type: 'text', maxlength: 16, value: def.name, class: 'nameinput' });
     inp.oninput = () => (def.name = inp.value.slice(0, 16));
-    return [h('div', { class: 'row' }, inp, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Another name', onclick: () => { def.name = randomName(new RNG(Math.random())); inp.value = def.name; } }, icon('dice')))];
+    return [h('div', { class: 'row' }, inp, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Another name', onclick: () => { def.name = marbleName(def, new RNG(String(Math.random()))); inp.value = def.name; } }, icon('dice')))];
   }
 
   function drawBody() {
@@ -368,7 +369,7 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
   }
 
   const save = () => {
-    def.name = (def.name || '').trim() || randomName(new RNG(Math.random()));
+    def.name = (def.name || '').trim() || marbleName(def, new RNG(String(Math.random())));
     studio.holdSpin = false;
     onSave(def, isNew);
   };

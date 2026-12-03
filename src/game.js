@@ -10,7 +10,8 @@ import { Sound, Announcer } from './audio/audio.js';
 import { chipFor } from './marbles/thumbs.js';
 import { SCENES, SCENE_ORDER } from './render/env.js';
 import { TRACK_THEMES, THEME_ORDER } from './render/themes.js';
-import { SKINS, fromSkin, randomMarble, randomName } from './marbles/catalog.js';
+import { SKINS, fromSkin, randomMarble } from './marbles/catalog.js';
+import { marbleName } from './names/marbleNames.js';
 import { marbleStats, SIZES } from './marbles/physics.js';
 import { openWorkshop } from './ui/workshop.js';
 import { RNG, randomSeed } from './rng.js';
@@ -298,7 +299,7 @@ export class Game {
     this.useStudio();
     this.studio.single(def, { color: 0xffc928 });
     const rng = new RNG('nm' + Date.now());
-    const input = h('input', { type: 'text', maxlength: 16, value: def.name || randomName(rng), autocomplete: 'off', enterkeyhint: 'done' });
+    const input = h('input', { type: 'text', maxlength: 18, value: def.name || marbleName(def, rng), autocomplete: 'off', enterkeyhint: 'done' });
     const finish = () => {
       const n = input.value.trim().replace(/\s+/g, ' ').slice(0, 16);
       if (!n) return input.focus();
@@ -317,7 +318,7 @@ export class Game {
         h(
           'div',
           { class: 'name-entry plastic yellow panel' },
-          h('div', { class: 'row' }, input, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Another name', onclick: () => { input.value = randomName(new RNG(Math.random())); this.sound.pop(); } }, icon('dice'))),
+          h('div', { class: 'row' }, input, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Another name', onclick: () => { input.value = marbleName(def, new RNG(String(Math.random()))); this.sound.pop(); } }, icon('dice'))),
           h('button', { class: 'btn big plastic night tap', onclick: finish }, 'Done', icon('check')),
         ),
       ),
@@ -617,8 +618,7 @@ export class Game {
     const rng = new RNG('field' + Date.now());
     let k = 0;
     while (defs.length < o.count) {
-      const d = randomMarble('f' + rng.int(0, 1e9) + ':' + k++);
-      if (names.has(d.name)) d.name = d.name + ' ' + String.fromCharCode(66 + (k % 20));
+      const d = randomMarble('f' + rng.int(0, 1e9) + ':' + k++, names);
       names.add(d.name);
       defs.push(d);
     }

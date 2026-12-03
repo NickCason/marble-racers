@@ -19,6 +19,7 @@ import * as B from './builders.js';
 import { RNG } from '../rng.js';
 import { trackName } from './names.js';
 import { LapLift } from './lift.js';
+import { defaultScene } from '../scenes.js';
 
 const DEG = Math.PI / 180;
 const G_EFF = 20; // 2 g / (1 + k) for a solid marble: v^2 gained per unit drop
@@ -1040,7 +1041,8 @@ class Generator {
   assemble() {
     const track = new Track(this.world);
     track.seed = this.seed;
-    track.name = trackName(this.seed);
+    // named after what's on it and where it is (names/trackNames.js)
+    track.name = trackName(this.seed, { features: { ...this.counts }, scene: defaultScene(this.seed), length: this.opts.length || 'medium' });
     let gate = null;
     for (const step of this.steps) {
       for (const p of step.route) track.addRoute(p);

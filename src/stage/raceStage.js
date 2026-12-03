@@ -2,7 +2,8 @@
 // with the broadcast overlay and cameras, the finish.
 
 import * as THREE from 'three';
-import { Environment, SCENES, sceneForSeed } from '../render/env.js';
+import { Environment, SCENES } from '../render/env.js';
+import { defaultScene } from '../scenes.js';
 import { Scenery } from '../render/scenery.js';
 import { themeFor } from '../render/themes.js';
 import { LENGTHS } from '../track/generator.js';
@@ -43,7 +44,7 @@ export class RaceStage {
     this.camera = new THREE.PerspectiveCamera(50, app.width / app.height, 0.05, 2500);
     const rng = new RNG('look:' + cfg.seed);
     // where: the chosen scene, or the track's own
-    this.sceneKind = cfg.scene && SCENES[cfg.scene] ? cfg.scene : sceneForSeed(new RNG('scene:' + cfg.seed));
+    this.sceneKind = cfg.scene && SCENES[cfg.scene] ? cfg.scene : defaultScene(cfg.seed);
     const sc = SCENES[this.sceneKind];
     const sky = cfg.sky || sc.sky || rng.weighted(sc.skies);
     this.env = new Environment(app.renderer, this.scene, sky);

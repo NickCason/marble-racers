@@ -74,22 +74,7 @@ export const SKIES = {
   },
 };
 
-// Where a race happens. Each track has one of its own (picked from its seed)
-// and race setup can choose another. Props: render/scenery.js.
-export const SCENES = {
-  meadow: { label: 'Meadow', skies: { day: 7, sunset: 2, night: 1 } },
-  beach: { label: 'Beach', sky: 'beach' },
-  snow: { label: 'Snowy', sky: 'snow' },
-  space: { label: 'Space', sky: 'space' },
-  candy: { label: 'Candy', sky: 'candy' },
-  desert: { label: 'Desert', sky: 'desert' },
-};
-export const SCENE_ORDER = ['meadow', 'beach', 'snow', 'space', 'candy', 'desert'];
-
-// a track's own scene: meadow most often, the rest for variety
-export function sceneForSeed(rng) {
-  return rng.weighted({ meadow: 4, beach: 2, snow: 2, space: 2, candy: 2, desert: 2 });
-}
+export { SCENES, SCENE_ORDER, sceneForSeed } from '../scenes.js';
 
 const skyVert = /* glsl */ `
 varying vec3 vDir;
