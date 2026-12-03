@@ -1,4 +1,4 @@
-/* Marble Racers — toy marble-run plastic for menus, Saturday-morning sports
+/* Orbola — toy marble-run plastic for menus, Saturday-morning sports
    broadcast for the race. One display face (Racing Sans One), one body face
    (Baloo 2). */
 
@@ -157,6 +157,8 @@ button:focus-visible, .tap:focus-visible, input:focus-visible {
 .logo .l1 { display: block; font-size: clamp(3rem, 11vmin, 7.5rem); color: var(--gate); text-shadow: 0 5px 0 var(--gate-lip), 0 10px 28px rgba(20, 26, 60, 0.5); }
 .logo .l2 { display: block; font-size: clamp(2.4rem, 8.5vmin, 5.8rem); color: var(--white); margin-top: 0.06em; margin-left: 0.9em; text-shadow: 0 5px 0 var(--pink-lip), 0 10px 28px rgba(20, 26, 60, 0.5); }
 .logo.small .l1 { font-size: 2.2rem; }
+/* the one-word name: Orb in gold, ola in white, on one line */
+.logo.one .l1, .logo.one .l2 { display: inline-block; font-size: clamp(3.2rem, 12vmin, 8rem); margin: 0; }
 .logo.small .l2 { font-size: 1.7rem; }
 
 /* ---------------------------------------------------------- marble chips */
@@ -599,6 +601,7 @@ input[type='range'] { width: 100%; height: 44px; accent-color: var(--gate); touc
   .name-entry input { font-size: 1.8rem; }
   .scr-title .logo .l1 { font-size: 2.6rem; }
   .scr-title .logo .l2 { font-size: 2rem; }
+  .scr-title .logo.one .l1, .scr-title .logo.one .l2 { font-size: 2.8rem; }
   .racer-card .chip { --s: 3.6rem; }
   /* home: the three tiles in one compact row */
   .home-main { grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }

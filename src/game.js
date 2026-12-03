@@ -168,7 +168,7 @@ export class Game {
     const scr = h(
       'div',
       { class: 'screen scr-title' },
-      h('div', { class: 'hero' }, h('div', { class: 'logo' }, h('span', { class: 'l1' }, 'Marble'), h('span', { class: 'l2' }, 'Racers'))),
+      h('div', { class: 'hero' }, h('div', { class: 'logo one' }, h('span', { class: 'l1' }, 'Orb'), h('span', { class: 'l2' }, 'ola'))),
       h('div', { class: 'bottom center', style: { gap: '14px' } }, store.state.profiles.length ? h('h2', { class: 'shadowtext' }, "Who's racing?") : h('h2', { class: 'shadowtext' }, 'Make your racer to start'), h('div', { class: 'racers' }, cards)),
     );
     this.showScreen(scr);

@@ -1,4 +1,4 @@
-// Marble Racers
+// Orbola
 import { App } from './app.js';
 import { Game } from './game.js';
 
