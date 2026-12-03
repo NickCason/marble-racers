@@ -229,7 +229,7 @@ export class Hud {
 }
 
 function prettyFeature(label) {
-  const map = { 'THE SPIRAL': 'Spiral', 'THE FUNNEL': 'Funnel', 'LOOP-THE-LOOP': 'Loop', 'BIG AIR': 'Jump', PLINKO: 'Plinko', 'THE DROP': 'Drop', 'PINBALL ALLEY': 'Bumpers', WINDMILLS: 'Windmills', 'BOOST STRIP': 'Boost', 'THE TUMBLER': 'Tumbler', 'THE RAILS': 'Rails', 'THE ROLLERS': 'Bumps', 'WRECKING BALLS': 'Wrecking balls', 'RED LIGHT': 'Red light', 'SLIME TANK': 'Slime' };
+  const map = { 'THE SPIRAL': 'Spiral', 'THE FUNNEL': 'Funnel', 'LOOP-THE-LOOP': 'Loop', 'BIG AIR': 'Jump', PLINKO: 'Plinko', 'THE DROP': 'Drop', 'PINBALL ALLEY': 'Bumpers', WINDMILLS: 'Windmills', 'BOOST STRIP': 'Boost', 'THE TUMBLER': 'Tumbler', 'THE RAILS': 'Rails', 'THE ROLLERS': 'Bumps', 'WRECKING BALLS': 'Wrecking balls', 'RED LIGHT': 'Red light', 'SLIME TANK': 'Slime', 'THE PLAYFIELD': 'Playfield' };
   return map[label] || label;
 }
 

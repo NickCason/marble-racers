@@ -608,6 +608,17 @@ export class RaceStage {
       const p = this.track.route[r.piece];
       if (p && p.boost) this._soundAt('zoop', r.ball.px, r.ball.py, r.ball.pz, 0.5);
     }
+    // playfields: a gulp down a tunnel, a zoop as it pops back up
+    const boards = this._boards || (this._boards = this.track.route.filter((p) => p.type === 'board'));
+    for (const bd of boards) {
+      for (const e of bd.events) {
+        if (e.t <= (bd.heard || 0)) continue;
+        bd.heard = e.t;
+        const q = bd._world(e.d, e.l, 0);
+        if (e.type === 'in') this._soundAt('gulp', q[0], q[1], q[2], 0.7, 0.85);
+        else this._soundAt('zoop', q[0], q[1], q[2], 0.6, 1.3);
+      }
+    }
     // slime tanks: bubbles popping at the top, small ones higher
     const tanks = this._tanks || (this._tanks = this.track.route.filter((p) => p.slime));
     for (const tk of tanks) {

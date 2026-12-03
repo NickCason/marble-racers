@@ -10,7 +10,7 @@
 // go and when to bleed speed. The result is validated by racing test
 // marbles on it (see validate.js).
 
-import { Turtle, turtleFrame } from '../physics/path.js';
+import { Turtle, turtleFrame, smoother } from '../physics/path.js';
 import { makeProfile } from '../physics/profile.js';
 import { Channel } from './channel.js';
 import { Revolution, Gate, Posts, PaddleWheel, Plinko, Pendulum } from './pieces.js';
@@ -20,6 +20,7 @@ import { RNG } from '../rng.js';
 import { trackName } from './names.js';
 import { LapLift } from './lift.js';
 import { SlimeTank } from './slime.js';
+import { Board, TunnelTube } from './board.js';
 import { defaultScene } from '../scenes.js';
 
 const DEG = Math.PI / 180;
@@ -106,7 +107,7 @@ class Generator {
     this.opts = opts;
     this.size = LENGTHS[opts.length || 'medium'];
     this.racers = opts.racers ?? 12;
-    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, hammers: true, slime: true, ...(opts.features || {}) };
+    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, hammers: true, slime: true, board: true, ...(opts.features || {}) };
     this.occ = new Occ(1);
     this.steps = [];
     this.g = 0; // route length so far
@@ -393,6 +394,7 @@ class Generator {
       tumbler: f.tumbler && c('tumbler') < 1 ? 3 : 0,
       rails: f.rails && c('rails') < 2 ? 5 - c('rails') * 2 : 0,
       slime: f.slime && h > 15 && c('slime') < 1 ? 5 : 0,
+      board: f.board && h > 14 && c('board') < 1 && this.headingInward() ? 9 : 0,
     };
     if (v > 13) {
       w.dive = 0;
@@ -987,6 +989,153 @@ class Generator {
     }, 8);
   }
 
+  // ---- board: the playfield (track/board.js). A wide, gently tilted board
+  // with tunnels under it and things scattered on it; each one is laid out
+  // fresh - its style picks what's on it.
+  f_board() {
+    return this.attempt(() => {
+      const step = this.begin('board');
+      const t = step.turtle;
+      const rng = this.rng;
+      const ang = rng.float(11, 15) * DEG;
+      this.addChannel(step, B.straight(t, 2, -3 * DEG), this.profileFor('std'), { kind: 'board' });
+      this.addChannel(step, B.dive(t, 3.5, -ang * 0.6, -ang, 0.7, 0.01), this.profileFor('std'), { kind: 'board' });
+      const e = t.frame();
+      const W = rng.float(7.2, 8.8);
+      const len = rng.float(12.5, 15.5);
+      const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+      const D = [hx * Math.cos(ang), -Math.sin(ang), hz * Math.cos(ang)];
+      const L = [-Math.cos(t.yaw), 0, Math.sin(t.yaw)];
+      const Nn = [L[1] * D[2] - L[2] * D[1], L[2] * D[0] - L[0] * D[2], L[0] * D[1] - L[1] * D[0]];
+      const O = [e.p[0], e.p[1], e.p[2]];
+      const style = rng.weighted({ pins: 3, posts: 2, wedges: 2, mixed: 4, waves: 2, ramps: 2 });
+      const funnelStart = len - 3.4;
+      const local = (P) => [(P[0] - O[0]) * D[0] + (P[1] - O[1]) * D[1] + (P[2] - O[2]) * D[2], (P[0] - O[0]) * L[0] + (P[1] - O[1]) * L[1] + (P[2] - O[2]) * L[2], (P[0] - O[0]) * Nn[0] + (P[1] - O[1]) * Nn[1] + (P[2] - O[2]) * Nn[2]];
+      const world = (d, l, n) => [O[0] + D[0] * d + L[0] * l + Nn[0] * n, O[1] + D[1] * d + L[1] * l + Nn[1] * n, O[2] + D[2] * d + L[2] * l + Nn[2] * n];
+      // tunnels: in through a hole, down, along under the board, and up
+      // through another hole further down, launched forward
+      const holes = [];
+      const ducts = [];
+      const tubeW = 1.6;
+      // open boards get two tunnels; busy ones one (room for the obstacles)
+      const nTun = style === 'waves' || style === 'ramps' ? 2 : rng.chance(0.25) ? 2 : 1;
+      for (let k = 0; k < nTun * 8 && ducts.length < nTun; k++) {
+        const d0 = rng.float(2.6, len * 0.38);
+        const l0 = rng.float(-W * 0.3, W * 0.3); // where the marbles come down
+        if (holes.some((h) => Math.hypot(h.d - d0, h.l - l0) < 2.6)) continue;
+        // in at a slant (a marble slides in rather than crashing down)
+        const P0 = world(d0, l0, 0);
+        const inP = -70 * DEG;
+        const fb = new Turtle(P0[0], P0[1], P0[2], t.yaw, inP).frame().b;
+        const off = tubeW / 2 + 0.07;
+        const tt = new Turtle(P0[0] - fb[0] * off, P0[1] - fb[1] * off, P0[2] - fb[2] * off, t.yaw, inP);
+        const frames = [];
+        tt.run(0.6, {}, frames);
+        const pa = tt.pitch;
+        tt.run(2.0, { pitchAt: (u) => pa + (-ang - pa) * smoother(u) }, frames, true);
+        tt.run(rng.float(0.8, 2.2), {}, frames, true);
+        const pb = tt.pitch;
+        // and out at 45 degrees, thrown forward past its hole
+        const up = 45 * DEG;
+        tt.run(1.8, { pitchAt: (u) => pb + (up - pb) * smoother(u) }, frames, true);
+        // carry on up until the tube's middle meets the board
+        const f = tt.frame();
+        const A = [f.p[0] + f.b[0] * (tubeW / 2 + 0.07), f.p[1] + f.b[1] * (tubeW / 2 + 0.07), f.p[2] + f.b[2] * (tubeW / 2 + 0.07)]; // b: the floor's normal
+        const nA = local(A)[2];
+        const tN = f.t[0] * Nn[0] + f.t[1] * Nn[1] + f.t[2] * Nn[2];
+        const more = -nA / Math.max(0.2, tN);
+        if (more < 0.2 || more > 3) continue;
+        tt.run(more, {}, frames, true);
+        const f2 = tt.frame();
+        const A2 = [f2.p[0] + f2.b[0] * (tubeW / 2 + 0.07), f2.p[1] + f2.b[1] * (tubeW / 2 + 0.07), f2.p[2] + f2.b[2] * (tubeW / 2 + 0.07)];
+        const [d1, l1] = local(A2);
+        if (d1 > funnelStart - 0.9 || Math.abs(l1) > W / 2 - 1.1) continue;
+        if (holes.some((h) => Math.hypot(h.d - d1, h.l - l1) < 2.6)) continue;
+        // oval holes: the slanted tubes meet the board in ovals
+        // the way in sits inside the tube's mouth (so anything that drops
+        // in is in the tube); the way out is a trapdoor (board.js)
+        holes.push({ d: d0, l: l0, R: 0.78, Rd: 0.82, exit: false }, { d: d1, l: l1, R: 0.95, Rd: 1.15, exit: true });
+        ducts.push(new TunnelTube(frames, makeProfile('tube', { w: tubeW }), { material: 'glass', color: this.curColor }));
+      }
+      // the floor: wavy on a 'waves' board, sometimes gently on others
+      const wave = style === 'waves' ? { a: rng.float(0.13, 0.2), k: (Math.PI * 2) / rng.float(2.6, 3.4), ph: rng.float(0, 6.28), ph2: rng.float(0, 6.28) } : rng.chance(0.3) ? { a: rng.float(0.05, 0.09), k: (Math.PI * 2) / rng.float(2.8, 3.6), ph: rng.float(0, 6.28), ph2: rng.float(0, 6.28) } : null;
+      // little kicker ramps
+      const ramps = [];
+      const nRamp = style === 'ramps' ? rng.int(2, 3) : style === 'mixed' && rng.chance(0.5) ? 1 : 0;
+      for (let k = 0; k < nRamp * 12 && ramps.length < nRamp; k++) {
+        const r = { d0: rng.float(3.0, funnelStart - 3.5), l: rng.float(-W / 2 + 1.6, W / 2 - 1.6), w: rng.float(1.6, 2.6), len: 1.3, h: rng.float(0.28, 0.42) };
+        if (ramps.some((q) => Math.abs(q.d0 - r.d0) < 2.6 && Math.abs(q.l - r.l) < (q.w + r.w) / 2 + 1.4)) continue;
+        // not on top of a hole (landing in one off a ramp is fine)
+        if (holes.some((h) => h.d > r.d0 - (h.Rd || h.R) - 0.3 && h.d < r.d0 + r.len + (h.Rd || h.R) + 0.3 && Math.abs(h.l - r.l) < r.w / 2 + h.R + 0.2)) continue;
+        ramps.push(r);
+      }
+      // things on the board, kept clear of each other, the walls, the holes
+      // and the ramps (no gap narrow enough to trap a marble)
+      const items = [];
+      const want = { pins: 16, posts: 6, wedges: 5, mixed: 9, waves: 4, ramps: 5 }[style];
+      const kinds = { pins: { pin: 1 }, posts: { post: 1 }, wedges: { wedge: 3, pin: 1 }, mixed: { pin: 2, post: 1.2, wedge: 1 }, waves: { post: 1, pin: 1 }, ramps: { pin: 1, post: 1 } }[style];
+      const clear = 1.42; // the biggest marble's width, and a little
+      for (let k = 0; k < want * 12 && items.length < want; k++) {
+        const kind = rng.weighted(kinds);
+        const it = { kind, d: rng.float(2.4, funnelStart - 1.1), l: rng.float(-W / 2 + 0.3, W / 2 - 0.3), r: kind === 'pin' ? 0.13 : kind === 'post' ? rng.float(0.38, 0.55) : 0 };
+        if (kind === 'wedge') {
+          // a wedge pointing uphill (splits the flow), turned a little
+          const bw = rng.float(1.0, 1.5), bd = rng.float(0.9, 1.25), rot = rng.float(-0.45, 0.45);
+          const raw = [[-bd * 0.55, 0], [bd * 0.45, -bw / 2], [bd * 0.45, bw / 2]];
+          const c = Math.cos(rot), sn = Math.sin(rot);
+          let pts = raw.map(([a, b]) => [it.d + a * c - b * sn, it.l + a * sn + b * c]);
+          // counter-clockwise in (d, l)
+          const area = (pts[1][0] - pts[0][0]) * (pts[2][1] - pts[0][1]) - (pts[2][0] - pts[0][0]) * (pts[1][1] - pts[0][1]);
+          if (area < 0) pts = [pts[0], pts[2], pts[1]];
+          it.pts = pts;
+          it.r = Math.max(...pts.map(([a, b]) => Math.hypot(a - it.d, b - it.l)));
+          it.rot = rot; it.bw = bw; it.bd = bd;
+        }
+        // to the walls: a marble's room, or none (a wedge too near a wall
+        // moves right up against it: a deflector)
+        let wallGap = W / 2 - Math.abs(it.l) - it.r;
+        if (it.kind === 'wedge' && wallGap < clear) {
+          const sh = Math.sign(it.l || 1) * (wallGap + 0.04);
+          it.l += sh;
+          it.pts = it.pts.map(([a, b]) => [a, b + sh]);
+          wallGap = -0.04;
+        }
+        if (wallGap < clear && wallGap > 0.02) continue;
+        if (wallGap <= 0.02 && it.kind === 'post') continue;
+        if (items.some((q) => Math.hypot(q.d - it.d, q.l - it.l) - q.r - it.r < clear)) continue;
+        // right by a hole is fine (a marble there just drops in); not over
+        // a trapdoor, where marbles pop out
+        if (holes.some((h) => Math.hypot(h.d - it.d, h.l - it.l) - (h.Rd || h.R) - it.r < (h.exit ? 0.35 : 0.25))) continue;
+        if (ramps.some((r) => it.d > r.d0 - 1.8 && it.d < r.d0 + r.len + 2.0 && Math.abs(it.l - r.l) < r.w / 2 + it.r + 1.2)) continue;
+        items.push(it);
+      }
+      const bd = new Board(O, D, L, Nn, { W, len, color: this.nextColor(), style, wave, ramps, holes, items });
+      step.route.push(bd);
+      step.g1 += bd.len;
+      for (const dct of ducts) {
+        step.extras.push(dct);
+        this.channelSpheres(dct, step.g1 - bd.len * 0.5, step.spheres, { air: false });
+      }
+      for (let d = 1; d <= len; d += 1.0)
+        for (let l = -W / 2; l <= W / 2; l += 1.2) {
+          const q = bd._world(d, l, 0.8);
+          step.spheres.push(q[0], q[1], q[2], 1.1, step.g1 - bd.len + d);
+          const q2 = bd._world(d, l, 2.1);
+          step.spheres.push(q2[0], q2[1], q2[2], 0.9, step.g1 - bd.len + d);
+        }
+      const ex = bd._world(len, 0, 0);
+      const et = new Turtle(ex[0], ex[1], ex[2], t.yaw, -ang);
+      const out = new Channel(B.straight(et, 5, -6 * DEG), makeProfile('u', { w: 2.8, h: 1.5, rf: 0.5 }), { kind: 'board', color: this.curColor });
+      step.route.push(out);
+      this.channelSpheres(out, step.g1, step.spheres, {});
+      step.g1 += out.len;
+      step.turtle = et;
+      step.v1 = 5.5;
+      step.joint = 8;
+      return step;
+    }, 8);
+  }
+
   // ---- plinko: slide onto a pegged board under glass, collect at the bottom
   f_plinko() {
     return this.attempt(() => {
@@ -1133,7 +1282,7 @@ function smoothstep(x) {
   return x * x * (3 - 2 * x);
 }
 
-const SPECIAL = new Set(['loop', 'jump', 'funnel', 'plinko', 'drop', 'bumpers', 'paddles', 'tumbler', 'boost', 'hammers', 'slime']);
+const SPECIAL = new Set(['loop', 'jump', 'funnel', 'plinko', 'drop', 'bumpers', 'paddles', 'tumbler', 'boost', 'hammers', 'slime', 'board']);
 
 function matOf(kind) {
   return kind === 'tube' ? 'glass' : kind === 'rails' ? 'metal' : 'plastic';

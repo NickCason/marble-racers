@@ -200,6 +200,7 @@ export class TrackView {
       if (p.type === 'channel') this.channel(p);
       else if (p.type === 'revolution') this.revolution(p);
       else if (p.type === 'plinko') this.plinko(p);
+      else if (p.type === 'board') this.board(p);
       else if (p.type === 'gate') this.gate(p);
       else if (p.type === 'posts') this.posts(p);
       else if (p.type === 'paddles') this.paddles(p);
@@ -560,6 +561,170 @@ export class TrackView {
     cover.renderOrder = 2;
     cover.layers.set(GLASS_LAYER);
     grp.add(cover);
+  }
+
+  // The playfield (track/board.js): the floor with its waves and ramps and
+  // holes, walls, the V at the bottom, the glass cover, the pins, posts
+  // and wedges, rings round the tunnel holes and trapdoors on the way out.
+  board(p) {
+    const grp = new THREE.Group();
+    const m4 = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.L).negate(), new THREE.Vector3(...p.Nn), new THREE.Vector3(...p.D));
+    grp.quaternion.setFromRotationMatrix(m4);
+    grp.position.set(...p.O);
+    this.group.add(grp);
+    const th = this.theme;
+    const base = new THREE.Color(th.colors[p.color % th.colors.length]);
+    const rampC = new THREE.Color(th.accent);
+    // the floor: a grid in (d, l), local x = -l, y = height, z = d
+    const nd = Math.ceil(p.len / 0.16), nl = Math.ceil(p.W / 0.16);
+    const pos = [], col = [], idx = [];
+    const H = [0, 0, 0];
+    for (let i = 0; i <= nd; i++) {
+      const d = (p.len * i) / nd;
+      for (let j = 0; j <= nl; j++) {
+        const l = -p.W / 2 + (p.W * j) / nl;
+        p.heightAt(d, l, H);
+        pos.push(-l, H[0], d);
+        // ramps stand out in the theme's accent colour
+        let k = 0;
+        for (const r of p.ramps) if (d > r.d0 && d < r.d0 + r.len && Math.abs(l - r.l) < r.w / 2 + 0.3) k = Math.max(k, Math.min(1, H[0] / (r.h * 0.6)));
+        const c = base.clone().lerp(rampC, k * 0.85);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    const row = nl + 1;
+    for (let i = 0; i < nd; i++) {
+      for (let j = 0; j < nl; j++) {
+        const dm = (p.len * (i + 0.5)) / nd, lm = -p.W / 2 + (p.W * (j + 0.5)) / nl;
+        if (p.holeAt(dm, lm)) continue; // cut the holes out
+        const a = i * row + j, b2 = a + 1, c = a + row, e = c + 1;
+        idx.push(a, c, b2, b2, c, e);
+      }
+    }
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    fg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    fg.setIndex(idx);
+    fg.computeVertexNormals();
+    const floorM = withCutaway(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: th.finish?.rough ?? 0.32, clearcoat: th.finish?.clearcoat ?? 0.7, clearcoatRoughness: 0.18, side: THREE.DoubleSide }));
+    const floor = new THREE.Mesh(fg, floorM);
+    floor.receiveShadow = true;
+    floor.castShadow = true;
+    grp.add(floor);
+    // walls, the V, the cover
+    const wallM = this.mat('plastic', p.color + 2);
+    for (const sgn of [-1, 1]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, p.cover + 0.4, p.len), wallM);
+      w.position.set((sgn * (p.W + 0.16)) / 2, p.cover / 2 - 0.2, p.len / 2);
+      w.castShadow = true;
+      w.receiveShadow = true;
+      grp.add(w);
+    }
+    for (const [ad, al, bd, bl] of [...p.walls, ...p.topWalls]) {
+      const dx = -(bl - al), dz = bd - ad;
+      const L = Math.hypot(dx, dz);
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, p.cover * 0.8, L), wallM);
+      w.position.set(-(al + bl) / 2, p.cover * 0.4, (ad + bd) / 2);
+      w.rotation.y = Math.atan2(dx, dz);
+      grp.add(w);
+    }
+    // the lid: barely-there glass (the board is what you came to see)
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(p.W, 0.03, p.len - p.coverFrom), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.07, depthWrite: false }));
+    cover.position.set(0, p.cover, (p.len + p.coverFrom) / 2);
+    cover.renderOrder = 2;
+    grp.add(cover);
+    for (const sgn of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, p.len - p.coverFrom), wallM);
+      rail.position.set((sgn * (p.W + 0.1)) / 2, p.cover + 0.02, (p.len + p.coverFrom) / 2);
+      grp.add(rail);
+    }
+    // rings round the holes; a dark throat down each way in; trapdoors on the ways out
+    const ringM = this.mat('accent', 0);
+    const throatM = new THREE.MeshStandardMaterial({ color: new THREE.Color(th.support).multiplyScalar(0.35), roughness: 0.8, side: THREE.BackSide });
+    const doors = [];
+    for (const h of p.holes) {
+      p.heightAt(h.d, h.l, H);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(h.R, 0.07, 8, 40), ringM);
+      ring.rotation.x = Math.PI / 2;
+      ring.scale.set(1, (h.Rd || h.R) / h.R, 1);
+      ring.position.set(-h.l, H[0] + 0.02, h.d);
+      grp.add(ring);
+      if (!h.exit) {
+        const throat = new THREE.Mesh(new THREE.CylinderGeometry(h.R, h.R, 0.7, 32, 1, true), throatM);
+        throat.scale.set(1, 1, (h.Rd || h.R) / h.R);
+        throat.position.set(-h.l, H[0] - 0.35, h.d);
+        grp.add(throat);
+      }
+      if (h.exit) {
+        // hinged on its uphill edge, it flips up as a marble pops out
+        const hinge = new THREE.Group();
+        hinge.position.set(-h.l, H[0] + 0.01, h.d - (h.Rd || h.R));
+        const door = new THREE.Mesh(new THREE.CircleGeometry(h.R * 0.98, 32), this.mat('plastic', p.color + 4));
+        door.rotation.x = -Math.PI / 2;
+        door.scale.set(1, ((h.Rd || h.R) / h.R) * 0.98, 1);
+        door.position.set(0, 0, h.Rd || h.R);
+        hinge.add(door);
+        grp.add(hinge);
+        doors.push({ h, hinge, open: 0 });
+      }
+    }
+    // pins, posts, wedges
+    const pinM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.6 });
+    const postM = this.mat('accent', 0);
+    const meshes = [];
+    for (const it of p.items) {
+      p.heightAt(it.d, it.l, H);
+      let m;
+      if (it.kind === 'pin') {
+        m = new THREE.Mesh(new THREE.CylinderGeometry(it.r, it.r, p.cover, 10), pinM.clone());
+        m.position.set(-it.l, p.cover / 2 + H[0] * 0.5, it.d);
+      } else if (it.kind === 'post') {
+        // a fat round post with a shiny cap
+        m = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(it.r, it.r * 1.06, p.cover, 24), postM);
+        body.position.y = p.cover / 2;
+        body.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.TorusGeometry(it.r * 0.9, it.r * 0.18, 8, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.3, emissive: new THREE.Color(0x000000) }));
+        cap.rotation.x = Math.PI / 2;
+        cap.position.y = 0.32;
+        m.add(body, cap);
+        m.userData.cap = cap;
+        m.position.set(-it.l, H[0], it.d);
+      } else {
+        // a wedge: the triangle stood up to the cover
+        // shape y = -d so that standing it up (x -90) puts d along +z
+        const sh = new THREE.Shape(it.pts.map(([d, l]) => new THREE.Vector2(-(l - it.l), -(d - it.d))));
+        const g = new THREE.ExtrudeGeometry(sh, { depth: p.cover, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 });
+        g.rotateX(-Math.PI / 2);
+        m = new THREE.Mesh(g, this.mat('plastic', p.color + 5));
+        m.position.set(-it.l, H[0], it.d);
+      }
+      m.castShadow = true;
+      grp.add(m);
+      meshes.push(m);
+    }
+    const glowC = new THREE.Color(0xffe14d);
+    let seen = 0;
+    this.animated.push({
+      update: (t) => {
+        for (let i = 0; i < meshes.length; i++) {
+          const f = p.flash[i];
+          const it = p.items[i];
+          if (it.kind === 'pin') meshes[i].material.color.setRGB(1, 1, 1).lerp(glowC, f);
+          else if (it.kind === 'post') meshes[i].userData.cap.material.emissive.copy(glowC).multiplyScalar(f * 0.9);
+        }
+        // trapdoors: flip open as a marble comes out, then fall shut
+        for (const e of p.events) {
+          if (e.t <= seen || e.type !== 'out') continue;
+          seen = e.t;
+          for (const dr of doors) if (Math.hypot(dr.h.d - e.d, dr.h.l - e.l) < 0.05) dr.open = 1;
+        }
+        for (const dr of doors) {
+          dr.open = Math.max(0, dr.open - 0.03);
+          dr.hinge.rotation.x = -Math.min(1, dr.open * 1.8) * 1.25;
+        }
+      },
+    });
   }
 
   gate(p) {
