@@ -2,6 +2,11 @@
 // places, the finish (timed between physics steps), marbles that leave the
 // track (a drone carries them back), stuck marbles, and broadcast events.
 // Pure logic - no rendering - so the validator runs it headless.
+//
+// Laps: a marble's `s` is where it is on the route this lap; `progress`
+// (what places come from) is lap * lapLength + s. Crossing the line before
+// the last lap sends it into the cup, down the drain and up the lap lift
+// (track.lift) into the start tray, in the order it finished the lap.
 
 import { Ball } from '../physics/world.js';
 import { ballProps } from '../marbles/physics.js';
@@ -14,6 +19,11 @@ export class Racer {
     this.ball = ball;
     this.slot = -1;
     this.piece = 0;
+    this.s = 0; // where on the route, this lap
+    this.lap = 0; // laps completed
+    this.lapTimes = [];
+    this.lapping = null; // in the cup after a lap: {t0, crossT}
+    this.ride = null; // on the lap lift: {d, v}
     this.progress = 0;
     this.best = 0;
     this.prevProgress = 0;
@@ -51,10 +61,14 @@ export class Race {
     this.order = [];
     this.leader = null;
     this.finishers = 0;
-    this.maxTime = opts.maxTime ?? 300;
+    this.maxTime = (opts.maxTime ?? 300) * Math.max(1, opts.laps || 1);
     this.afterWinner = opts.afterWinner ?? 45;
     this.winnerTime = 0;
     this.onEvent = opts.onEvent || null;
+    this.laps = Math.max(1, opts.laps || 1);
+    this.lapLen = track.finishS;
+    this.liftNext = 0; // when the lift's next free section reaches the drain
+    if (this.laps > 1 && !track.lift) this.laps = 1;
     this.countdown = 0;
     this._lastFeatureLabel = null;
     this.rand = opts.rand || Math.random;
@@ -101,18 +115,33 @@ export class Race {
     const fs = this.track.finishS;
     const fp = this.track.finishPiece;
     for (const r of this.racers) {
-      if (r.finished || r.rescue) continue;
-      if (r.progress < fs - 10) continue;
+      if (r.finished || r.rescue || r.lapping || r.ride) continue;
+      if (r.s < fs - 10) continue;
       const local = fp.progress(r.ball);
       if (local < 0) continue;
       const s = fp.s0 + local;
       if (s >= fs) {
-        const p0 = r.prevStepS ?? r.progress;
+        const p0 = r.prevStepS ?? r.s;
         const f = s > p0 ? (fs - p0) / (s - p0) : 1;
-        this._finish(r, this.t - dt * (1 - Math.max(0, Math.min(1, f))));
+        const t = this.t - dt * (1 - Math.max(0, Math.min(1, f)));
+        if (r.lap + 1 >= this.laps) this._finish(r, t);
+        else this._lapDone(r, t);
       }
       r.prevStepS = s;
     }
+  }
+
+  // over the line with laps to go: into the cup, then the lift
+  _lapDone(r, time) {
+    r.lapTimes.push(time);
+    r.lap++;
+    r.lapping = { t0: this.t, crossT: time };
+    r.s = 0;
+    r.best = 0;
+    r.prevStepS = null;
+    r.progress = r.lap * this.lapLen + 0.05 - time * 1e-5;
+    this._rank();
+    this.emit('lap', { racer: r, lap: r.lap, of: this.laps, time, place: r.place });
   }
 
   _finish(r, time) {
@@ -120,7 +149,7 @@ export class Race {
     r.finishTime = time;
     this.finishers++;
     if (this.finishers === 1) this.winnerTime = time;
-    r.progress = Math.max(r.progress, this.track.finishS);
+    r.progress = Math.max(r.progress, r.lap * this.lapLen + this.track.finishS);
     this._rank();
     this.emit('finish', { racer: r, place: this.finishers, time });
     if (this.finishers === this.racers.length) this._end();
@@ -152,10 +181,16 @@ export class Race {
     const tr = this.track;
     const route = tr.route;
     for (const H of tr.holds) this._hold(H);
+    this._lift(dt);
     for (const r of this.racers) {
       const b = r.ball;
       r.speed = b.speed();
       if (r.rescue) continue;
+      if (r.lapping || r.ride) {
+        r.held = true;
+        r.bestAt = this.t;
+        continue;
+      }
       r.avgSpeed += (r.speed - r.avgSpeed) * Math.min(1, dt * 0.8);
       if (!r.finished) {
         if (r.speed > r.topSpeed) r.topSpeed = r.speed;
@@ -185,10 +220,13 @@ export class Race {
       if (found >= 0) {
         r.piece = found;
         r.prevProgress = r.progress;
-        if (!r.finished) r.progress = s;
+        if (!r.finished) {
+          r.s = s;
+          r.progress = r.lap * this.lapLen + s;
+        }
         r.lostFor = 0;
-        if (r.progress > r.best + 0.8) {
-          r.best = r.progress;
+        if (r.s > r.best + 0.8) {
+          r.best = r.s;
           r.bestAt = this.t;
         }
         const f = route[found].feature;
@@ -214,7 +252,7 @@ export class Race {
       if (since > 5 && r.avgSpeed < 1.0 && r.nudges < 2 + r.rescues * 2) {
         r.nudges++;
         r.bestAt = this.t - 2.5; // next nudge in 2.5 s if still stuck
-        const pt = tr.pointAt(r.progress);
+        const pt = tr.pointAt(r.s);
         b.vx += pt.dx * 3.5; b.vy += pt.dy * 3.5 + 1.5; b.vz += pt.dz * 3.5;
         this.emit('nudge', { racer: r });
       } else if ((since > 11 && r.avgSpeed < 1.0) || since > 24) {
@@ -230,17 +268,36 @@ export class Race {
   // everyone still racing is in (or the wait has gone on long enough), then
   // its doors drop one at a time in a random order.
   _hold(H) {
-    if (H.done) return;
+    if (H.done) {
+      // more laps: put the doors back up once everyone on this pen's lap is
+      // past it (a straggler behind must not meet a closed pen alone) and
+      // nobody is near it
+      const past = (r) => r.finished || r.lap > H.lap || r.lapping || r.ride || r.s > H.sGate + 4;
+      const near = (r) => !r.finished && !r.lapping && !r.ride && r.s >= H.s0 - 6 && r.s <= H.sGate + 4;
+      if (this.laps > 1 && H.lap + 1 < this.laps && this.racers.every(past) && !this.racers.some(near)) {
+        H.done = false;
+        H.t0 = H.amber = H.release = null;
+        H.lap = null;
+        for (const g of H.gates) {
+          g.opening = false;
+          g.open = 0;
+          g._place();
+          g.light = 'off';
+        }
+      }
+      return;
+    }
     const gates = H.gates;
     let inside = 0, active = 0;
     for (const r of this.racers) {
       r.held = false;
-      if (r.finished) continue;
+      if (r.finished || r.lapping || r.ride) continue;
+      if (H.lap !== null && r.lap !== H.lap) continue;
       active++;
-      if (r.progress >= H.s0 && r.progress <= H.sGate + 1) {
+      if (r.s >= H.s0 && r.s <= H.sGate + 1) {
         inside++;
         if (!H.release) r.held = true;
-      } else if (!H.release && r.progress > H.sGate + 1 && !r.escaped) {
+      } else if (!H.release && r.s > H.sGate + 1 && !r.escaped) {
         // got past a closed door (tests count these)
         r.escaped = true;
         H.escaped = (H.escaped || 0) + 1;
@@ -264,6 +321,7 @@ export class Race {
     if (!inside) return;
     if (H.t0 === null) {
       H.t0 = this.t;
+      H.lap = this.racers.filter((r) => r.held).reduce((m, r) => Math.max(m, r.lap), 0);
       for (const g of gates) g.light = 'red';
       this.emit('hold', { phase: 'red', hold: H });
     }
@@ -281,6 +339,81 @@ export class Race {
       }
       H.release = order.map((gate, i) => ({ gate, at: this.t + i * 0.9 }));
       for (const r of this.racers) r.held = false;
+    }
+  }
+
+  // The cup and the lap lift. A marble in the cup drops into the drain when
+  // it rolls over it (or after a few seconds anywhere in the cup), waits for
+  // the next free section, then rides the lift and is set down in the start
+  // tray to begin its next lap.
+  _lift(dt) {
+    const L = this.track.lift;
+    if (!L || this.laps < 2) return;
+    const dr = L.drain;
+    // boarding, in the order the lap ended
+    const waiting = this.racers.filter((r) => r.lapping).sort((a, b) => a.lapping.crossT - b.lapping.crossT);
+    // nobody boards ahead of a marble that finished the lap before it
+    let blocked = false;
+    for (const r of waiting) {
+      const b = r.ball;
+      const near = Math.hypot(b.px - dr.x, b.pz - dr.z) < dr.r + 0.3 && b.py < dr.y + 1.2;
+      if (!r.lapping.inDrain && (near || this.t - r.lapping.t0 > 2.5)) {
+        r.lapping.inDrain = true;
+        b.frozen = true;
+        b.ghost = true;
+        b.vx = b.vy = b.vz = 0;
+        b.wx = b.wy = b.wz = 0;
+        r.lapping.from = [b.px, b.py, b.pz];
+        r.lapping.tDrain = this.t;
+      }
+      if (r.lapping.inDrain) {
+        // sink into the drain while waiting for a section
+        const k = Math.min(1, (this.t - r.lapping.tDrain) / 0.35);
+        const f = r.lapping.from;
+        const x = f[0] + (dr.x - f[0]) * k, y = f[1] + (dr.y - 0.1 - f[1]) * k, z = f[2] + (dr.z - f[2]) * k;
+        b.px = b.sx = x; b.py = b.sy = y; b.pz = b.sz = z;
+        if (k >= 1 && !blocked && this.t >= this.liftNext) {
+          this.liftNext = this.t + L.spacing / L.speedAt(0);
+          r.lapping = null;
+          r.ride = { d: 0 };
+          this.emit('lift', { racer: r });
+          continue;
+        }
+      }
+      blocked = true;
+    }
+    // riding
+    const p = {};
+    for (const r of this.racers) {
+      const q = r.ride;
+      if (!q) continue;
+      const b = r.ball;
+      L.at(q.d, p);
+      const v = L.speedAt(p.dy);
+      q.d += v * dt;
+      L.at(q.d, p);
+      b.px = b.sx = p.x; b.py = b.sy = p.y; b.pz = b.sz = p.z;
+      // (velocity for cameras and trails; the ball itself is held)
+      b.vx = p.dx * v; b.vy = p.dy * v; b.vz = p.dz * v;
+      r.progress = r.lap * this.lapLen + 0.1 + 0.3 * (q.d / L.length);
+      if (q.d >= L.length) {
+        // set down in the start tray
+        const rel = L.release;
+        r.ride = null;
+        r.held = false;
+        b.frozen = false;
+        b.ghost = false;
+        b.setPos(rel.x, rel.y + b.r - 0.5, rel.z);
+        b.vx = rel.dx * 2; b.vy = rel.dy * 2; b.vz = rel.dz * 2;
+        r.s = rel.s;
+        r.progress = r.lap * this.lapLen + rel.s;
+        r.piece = 0;
+        r.best = rel.s;
+        r.bestAt = this.t;
+        r.lostFor = 0;
+        r.prevStepS = null;
+        this.emit('relaunch', { racer: r, lap: r.lap });
+      }
     }
   }
 
@@ -339,7 +472,8 @@ export class Race {
         b.ghost = false;
         b.setPos(to.x, to.y, to.z);
         b.vx = to.dx * 2.5; b.vy = to.dy * 2.5; b.vz = to.dz * 2.5;
-        r.progress = to.s;
+        r.s = to.s;
+        r.progress = r.lap * this.lapLen + to.s;
         r.best = Math.max(r.best, to.s);
         r.bestAt = this.t;
         r.piece = this.track.pieceIndexAt(to.s);
@@ -373,6 +507,11 @@ export class Race {
     const L = list[0];
     for (const r of list) {
       if (r.finished) r.gap = r.finishTime - (this.winnerTime || r.finishTime);
+      // in the cup or on the lift: the gap they crossed the line with
+      else if ((r.lapping || r.ride) && L.lap === r.lap && L.lapTimes[r.lap - 1] !== undefined) r.gap = r.lapTimes[r.lap - 1] - L.lapTimes[r.lap - 1];
+      // the leader is over a line this one hasn't reached: time since it
+      // crossed plus this one's own way to go
+      else if (L.lap > r.lap && L.lapTimes[r.lap] !== undefined) r.gap = this.t - L.lapTimes[r.lap] + Math.max(0, this.lapLen - r.s) / Math.max(4, r.speed || 6);
       else r.gap = (L.progress - r.progress) / Math.max(4, L.speed || 6);
     }
   }

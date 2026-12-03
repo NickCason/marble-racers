@@ -9,7 +9,7 @@ const DEFAULT = () => ({
   v: 1,
   profiles: [],
   current: null,
-  settings: { sound: true, voice: true, racers: 12, camera: 'tv', length: 'medium' },
+  settings: { sound: true, voice: true, racers: 12, camera: 'tv', length: 'medium', laps: 1 },
 });
 
 let state = load();

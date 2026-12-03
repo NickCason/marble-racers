@@ -42,7 +42,8 @@ export class RaceStage {
     this.env = new Environment(app.renderer, this.scene, sky);
     this.world = new World();
     this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium' });
-    this.trackView = new TrackView(this.scene, this.track, this.world, this.env);
+    this.laps = cfg.laps || 1;
+    this.trackView = new TrackView(this.scene, this.track, this.world, this.env, { laps: this.laps });
     this.glass = new GlassPass(app.renderer, 0.5);
     GlassPass.prepCamera(this.camera);
     GlassPass.prepSun(this.env.sun);
@@ -50,7 +51,7 @@ export class RaceStage {
     const order = cfg.defs.map((_, i) => i);
     const drawRng = new RNG('draw:' + cfg.seed + ':' + Date.now());
     drawRng.shuffle(order);
-    this.race = new Race(this.world, this.track, cfg.defs, { gridOrder: order, onEvent: (e) => this.onEvent(e) });
+    this.race = new Race(this.world, this.track, cfg.defs, { gridOrder: order, onEvent: (e) => this.onEvent(e), laps: this.laps });
     this.views = this.race.racers.map((r) => {
       const v = new MarbleView(r.def, this.env);
       v.setRadius(r.ball.r);
@@ -161,6 +162,14 @@ export class RaceStage {
     this.camera.updateProjectionMatrix();
   }
 
+  _cart(r) {
+    const col = new THREE.Color(r.def.colors?.[0] || '#ffd23f');
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r.ball.r * 1.05, r.ball.r * 0.85, 0.16, 20), new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.2 }));
+    m.castShadow = true;
+    this.scene.add(m);
+    return m;
+  }
+
   // ------------------------------------------------------------ events
   onEvent(e) {
     const g = this.game;
@@ -206,6 +215,28 @@ export class RaceStage {
       if (this.mine.has(e.racer.def.id) || e.racer === this.focus) {
         this.hud.callout(`Rescue drone for <b>${name(e.racer)}</b>`);
         g.sound.whoosh();
+      }
+    } else if (e.type === 'lap') {
+      // over the line with laps to go
+      const mine = this.mine.has(e.racer.def.id);
+      const words = ['', 'one', 'two', 'three'];
+      if (e.place === 1) {
+        this.hud.callout(`Lap ${e.lap} done! <b>${name(e.racer)}</b> leads`);
+        g.sound.cheer(0.6, 1.5);
+        g.announcer.say(`Lap ${words[e.lap] || e.lap} done, and ${e.racer.name} leads! Up the lift they go!`, 2);
+      } else if (mine) {
+        const [n, suf] = ordinal(e.place);
+        this.hud.callout(`<b>${name(e.racer)}</b> is ${n}${suf} after lap ${e.lap}`);
+      }
+    } else if (e.type === 'relaunch') {
+      // the first marble back on the course starts the next lap
+      if (!this.relaunched) this.relaunched = new Set();
+      if (!this.relaunched.has(e.lap)) {
+        this.relaunched.add(e.lap);
+        const final = e.lap === this.laps - 1;
+        this.hud.callout(final ? '<b>Final lap!</b>' : `Lap ${e.lap + 1}!`);
+        g.sound.beep(true);
+        g.announcer.say(final ? 'Final lap! Here we go!' : `Lap ${e.lap + 1}!`, 2);
       }
     } else if (e.type === 'hold') {
       // the regroup pen's light
@@ -316,10 +347,17 @@ export class RaceStage {
         v.object.position.set(r.ball.px, r.ball.py, r.ball.pz);
       } else v.fromBall(r.ball, alpha);
       v.tick(this.world.t, cam.distanceTo(v.object.position));
+      // on the lap lift: each marble rides its own little section
+      if (r.ride || v.cart) {
+        if (!v.cart) v.cart = this._cart(r);
+        v.cart.visible = !!r.ride;
+        if (r.ride) v.cart.position.set(r.ball.px, r.ball.py - r.ball.r - 0.07, r.ball.pz);
+      }
     }
     this._shadows();
     this.trackView.update(this.world.t);
     // camera + sun shadow box
+    this.director.liftRider = this.focus && this.focus.ride ? this.focus : null;
     const pack = this._pack();
     this.director.update(dt, pack);
     // a see-through window in track that blocks the watched marble - only

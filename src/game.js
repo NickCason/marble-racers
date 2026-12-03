@@ -460,6 +460,7 @@ export class Game {
     let count = Math.max(chosen.size + 1, store.settings.racers || 12);
     let trackSel = p.tracks[0] ? p.tracks[0].id : 'new';
     let length = store.settings.length || 'medium';
+    let laps = store.settings.laps || 1;
     const lineup = () => {
       const defs = all.filter((x) => chosen.has(x.def.id)).map((x) => x.def);
       if (defs.length) this.studio.lineup(defs.slice(0, 6), 0);
@@ -512,16 +513,25 @@ export class Game {
         lenSeg.appendChild(h('button', { class: length === k ? 'on' : '', onclick: () => { length = k; store.setSetting('length', k); drawLen(); } }, lab, h('small', null, sub)));
       }
     };
+    // laps: at the bottom a lift carries the marbles back up to the start
+    const lapSeg = h('div', { class: 'seg' });
+    const drawLaps = () => {
+      lapSeg.innerHTML = '';
+      for (const [k, lab, sub] of [[1, '1 lap', 'start to finish'], [2, '2 laps', 'up the lift once'], [3, '3 laps', 'a long race']]) {
+        lapSeg.appendChild(h('button', { class: laps === k ? 'on' : '', onclick: () => { laps = k; store.setSetting('laps', k); this.sound.pop(); drawLaps(); } }, lab, h('small', null, sub)));
+      }
+    };
     drawCount();
     drawPicked();
     drawTracks();
     drawLen();
+    drawLaps();
     lineup();
     const go = () => {
       store.setSetting('racers', count);
       const defs = all.filter((x) => chosen.has(x.def.id)).map((x) => x.def);
       const track = trackSel === 'new' ? null : p.tracks.find((t) => t.id === trackSel);
-      this.startRace({ profile: p, track, picked: defs, count, length });
+      this.startRace({ profile: p, track, picked: defs, count, length, laps });
     };
     const scr = h(
       'div',
@@ -530,7 +540,7 @@ export class Game {
       h(
         'div',
         { class: 'setup' },
-        h('div', { class: 'panel plastic white' }, h('h3', null, 'Where'), tracks, h('div', { class: trackSel === 'new' ? '' : '' }, lenSeg)),
+        h('div', { class: 'panel plastic white' }, h('h3', null, 'Where'), tracks, h('div', { class: trackSel === 'new' ? '' : '' }, lenSeg), h('h3', null, 'Laps'), lapSeg),
         h(
           'div',
           { class: 'panel plastic white' },
@@ -582,6 +592,7 @@ export class Game {
     const cfg = {
       seed: track.seed,
       length: track.length,
+      laps: o.laps || 1,
       defs,
       mine,
       owners,

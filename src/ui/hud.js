@@ -98,7 +98,9 @@ export class Hud {
     );
     // bug
     this.clock = h('div', { class: 'clock slant' }, h('span', null, '0.00'));
-    this.bug = h('div', { class: 'bug' }, h('div', { class: 'live slant' }, h('span', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, h('i'), 'Live')), h('div', { class: 'name slant' }, h('span', null, tr.name)), this.clock);
+    // laps: the leader's lap, "Final lap" when it comes
+    this.lapEl = race.laps > 1 ? h('div', { class: 'lap slant' }, h('span', null, `Lap 1/${race.laps}`)) : null;
+    this.bug = h('div', { class: 'bug' }, h('div', { class: 'live slant' }, h('span', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, h('i'), 'Live')), h('div', { class: 'name slant' }, h('span', null, tr.name)), this.lapEl, this.clock);
     this.calloutEl = h('div', { class: 'callout' }, h('div', { class: 'in' }));
     this.countEl = h('div', { class: 'countdown' });
     this.introEl = h('div', { class: 'intro-title hide' });
@@ -173,6 +175,14 @@ export class Hud {
     const race = this.race;
     this.t += dt;
     this.clock.firstChild.textContent = fmtTime(race.state === 'grid' || race.state === 'countdown' ? 0 : race.t);
+    if (this.lapEl && race.leader) {
+      const lap = Math.min(race.laps, (race.leader.finished ? race.laps - 1 : race.leader.lap) + 1);
+      const txt = lap === race.laps ? 'Final lap' : `Lap ${lap}/${race.laps}`;
+      if (this.lapEl.firstChild.textContent !== txt) {
+        this.lapEl.firstChild.textContent = txt;
+        this.lapEl.classList.toggle('final', lap === race.laps);
+      }
+    }
     const f = this.focus;
     if (f) {
       this.lowerSpeed.textContent = String(Math.round(f.speed * 3.6));
@@ -212,7 +222,7 @@ export class Hud {
     // strip
     const fin = race.track.finishS;
     for (const [r, d] of this.dots) {
-      const x = Math.max(0, Math.min(1, r.progress / fin)) * 100;
+      const x = Math.max(0, Math.min(1, (r.finished ? fin : r.s) / fin)) * 100;
       d.style.left = x + '%';
     }
   }

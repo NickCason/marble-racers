@@ -129,11 +129,12 @@ function bannerTexture(text, bg = '#ff2d55', fg = '#fff') {
 }
 
 export class TrackView {
-  constructor(scene, track, world, env = null) {
+  constructor(scene, track, world, env = null, opts = {}) {
     _env = env;
     this.scene = scene;
     this.track = track;
     this.world = world;
+    this.laps = opts.laps || 1;
     this.group = new THREE.Group();
     this.group.name = 'track';
     scene.add(this.group);
@@ -169,6 +170,69 @@ export class TrackView {
     }
     this.supports();
     this.finish();
+    if (this.laps > 1 && this.track.lift) this.lift(this.track.lift);
+  }
+
+  // The lap lift: a glass tube along its path, a lattice tower round the
+  // climb, and a drain in the middle of the cup.
+  lift(L) {
+    const pts = [];
+    for (let i = 0; i < L.xs.length; i += 3) pts.push(new THREE.Vector3(L.xs[i], L.ys[i], L.zs[i]));
+    pts.push(new THREE.Vector3(L.xs[L.xs.length - 1], L.ys[L.ys.length - 1], L.zs[L.zs.length - 1]));
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.ceil(L.length * 1.5), 0.8, 18, false), glassMat());
+    tube.renderOrder = 2;
+    tube.layers.set(GLASS_LAYER);
+    this.group.add(tube);
+    // a stripe along the floor of the level runs, so they read even where
+    // the glass is faint (not up the climb: it'd be a pole through the riders)
+    let run = [];
+    const flush = () => {
+      if (run.length > 3) {
+        const c = new THREE.CatmullRomCurve3(run, false, 'centripetal');
+        const stripe = new THREE.Mesh(new THREE.TubeGeometry(c, run.length * 2, 0.1, 6, false), this.mat('plastic', 3));
+        stripe.position.y = -0.74;
+        this.group.add(stripe);
+      }
+      run = [];
+    };
+    for (let i = 1; i < L.xs.length; i += 2) {
+      const dy = Math.abs(L.ys[i] - L.ys[i - 1]) / Math.max(1e-6, L.ds[i] - L.ds[i - 1]);
+      if (dy < 0.2) run.push(new THREE.Vector3(L.xs[i], L.ys[i], L.zs[i]));
+      else flush();
+    }
+    flush();
+    // the tower: four legs round the climb, a ring every few units
+    const T = L.tower;
+    const legM = this.mat('plastic', 6);
+    const h = T.y1 - T.y0;
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, h, 8), legM);
+      leg.position.set(T.x + Math.cos(a) * 1.15, T.y0 + h / 2, T.z + Math.sin(a) * 1.15);
+      leg.castShadow = true;
+      this.group.add(leg);
+    }
+    const rings = Math.floor(h / 3.5);
+    const ring = new THREE.InstancedMesh(new THREE.TorusGeometry(1.15, 0.07, 6, 24), legM, rings);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+    for (let i = 0; i < rings; i++) {
+      m.compose(new THREE.Vector3(T.x, T.y0 + 1.5 + i * 3.5, T.z), q, new THREE.Vector3(1, 1, 1));
+      ring.setMatrixAt(i, m);
+    }
+    ring.castShadow = true;
+    this.group.add(ring);
+    // the drain: a dark hole with a chrome ring
+    const d = L.drain;
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(d.r, 32), new THREE.MeshBasicMaterial({ color: 0x0b0e18 }));
+    hole.rotation.x = -Math.PI / 2;
+    hole.position.set(d.x, d.y + 0.015, d.z);
+    this.group.add(hole);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(d.r, 0.08, 8, 32), metalMat());
+    rim.rotation.x = -Math.PI / 2;
+    rim.position.set(d.x, d.y + 0.03, d.z);
+    this.group.add(rim);
   }
 
   channel(p) {

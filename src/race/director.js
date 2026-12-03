@@ -162,6 +162,8 @@ export class Director {
       this._startShot();
     } else if (this.pen && this.mode === 'tv') {
       this._penShot();
+    } else if (this.liftRider && (this.mode === 'tv' || this.mode === 'follow')) {
+      this._liftShot(this.liftRider);
     } else if (this.mode === 'free') {
       this.controls.update();
       this.pos.copy(this.camera.position);
@@ -265,6 +267,21 @@ export class Director {
     this.wantPos.set(cx - f.tx * 10 + f.bx * 5.6 + f.nx * side * 2.4, cy - f.ty * 10 + f.by * 5.6 + f.ny * side * 2.4, cz - f.tz * 10 + f.bz * 5.6 + f.nz * side * 2.4);
     this.wantLook.set(cx - f.tx * 2 + f.bx * 1.7, cy - f.ty * 2 + f.by * 1.7, cz - f.tz * 2 + f.bz * 1.7);
     this.wantFov = this.camera.aspect < 0.9 ? 62 : 50;
+  }
+
+  // riding the lap lift: a drone that keeps alongside, rising with it
+  _liftShot(r) {
+    const L = this.track.lift;
+    const b = r.ball;
+    let ux = L.tower.x, uz = L.tower.z;
+    const ul = Math.hypot(ux, uz) || 1;
+    ux /= ul;
+    uz /= ul;
+    // to the side of the lift's line, a little outward
+    const px = -uz, pz = ux;
+    this.wantPos.set(b.px + px * 13 + ux * 6, b.py + 3.2, b.pz + pz * 13 + uz * 6);
+    this.wantLook.set(b.px, b.py + 0.3, b.pz);
+    this.wantFov = 40;
   }
 
   _follow(dt, r) {

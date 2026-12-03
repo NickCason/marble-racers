@@ -18,6 +18,7 @@ import { Track, Gap } from './track.js';
 import * as B from './builders.js';
 import { RNG } from '../rng.js';
 import { trackName } from './names.js';
+import { LapLift } from './lift.js';
 
 const DEG = Math.PI / 180;
 const G_EFF = 20; // 2 g / (1 + k) for a solid marble: v^2 gained per unit drop
@@ -311,7 +312,7 @@ class Generator {
     this.curColor = this.nextColor();
     this.placeStart();
 
-    const yFinish = 4.5;
+    const yFinish = 5.2; // leaves room under the finish for the deep cup
     let fails = 0;
     let guard = 0;
     let lastType = 'start';
@@ -982,9 +983,15 @@ class Generator {
         const R = 4.4 + N * 0.07;
         const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
         const cx = e.p[0] + hx * R * 0.72, cz = e.p[2] + hz * R * 0.72;
-        const depth = 0.9, rimH = 0.9;
+        // the cup: deep, with a tall glass wall and a lip curled inward, so
+        // a marble that hits it hard is turned back down instead of out
+        // (shallower when the course arrives low: its floor stays off the ground)
+        const room = e.p[1] - 0.35 - 0.8;
+        if (room < 1.7) return null;
+        const k = Math.min(1, room / 2.7);
+        const depth = 1.2 * k, rimH = 1.5 * k;
         const cy = e.p[1] - 0.35 - depth - rimH;
-        const bowl = new Revolution(cx, cy, cz, { kind: 'bowl', R, depth, rimH }, { color: this.nextColor(), crrMul: 14 });
+        const bowl = new Revolution(cx, cy, cz, { kind: 'bowl', R, depth, rimH, lip: 0.55 }, { color: this.nextColor(), crrMul: 14, glassRim: true });
         step.route.push(bowl);
         step.g1 += bowl.len;
         this.cylinderSpheres(cx, cz, R + 0.5, cy, cy + depth + rimH + 0.5, step.g1, step.spheres);
@@ -1020,7 +1027,7 @@ class Generator {
       if (step.bowl) track.bowl = step.bowl;
       if (step.hold) {
         const H = step.hold;
-        track.holds.push({ gates: H.gates, s0: H.pen.s0 - 5, sGate: H.pen.s0 + H.gateLocal, maxWait: H.maxWait, t0: null, amber: null, release: null, done: false });
+        track.holds.push({ gates: H.gates, s0: H.pen.s0 - 5, sGate: H.pen.s0 + H.gateLocal, maxWait: H.maxWait, t0: null, amber: null, release: null, done: false, lap: null });
       }
       if (step.pole) track.supports.push({ type: 'pole', ...step.pole });
     }
@@ -1033,6 +1040,8 @@ class Generator {
       if (p.feature) track.features.push({ label: p.feature, s0: p.s0, s1: p.s0 + p.len, piece: p });
     }
     track.finalize();
+    // the lap lift (only shown and used in races of more than one lap)
+    track.lift = new LapLift(track, this.size.Rmax);
     return track;
   }
 }
