@@ -39,6 +39,7 @@ export class Channel {
     this.endCapped = !!opts.endCapped;
     this.noProgress = !!opts.noProgress;
     this.feature = opts.feature || null; // label for the broadcast ("THE LOOP")
+    this.needsSpeed = !!opts.needsSpeed; // rescue never drops a marble here
     this.tag = this.material === 'metal' ? 3 : this.material === 'glass' ? 4 : this.material === 'wood' ? 5 : 1;
     // cache of blended profiles (quantised along s)
     this._profCache = this.profileB ? new Array(33).fill(null) : null;

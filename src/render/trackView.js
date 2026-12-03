@@ -1,0 +1,513 @@
+// Meshes for a whole generated track: channels, funnels and bowls, plinko
+// boards, gates, bumpers, paddle wheels, spinning tumblers, support poles,
+// and the start/finish dressing.
+
+import * as THREE from 'three';
+import { channelGeometry, chains, thickOutline } from './trackMesh.js';
+
+export const PALETTE = [0xff4d5e, 0xffa23a, 0xffd23f, 0x3ccf6e, 0x2fb8ff, 0x5b6cff, 0xb05cff, 0xff5fb8];
+
+function plasticMat(color) {
+  return new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.18 });
+}
+const glassMat = () =>
+  new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, clearcoat: 1 });
+const metalMat = () => new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.18, metalness: 1 });
+
+// Lathe a 2D (rho, y) profile around a vertical axis.
+function latheGeometry(prof, steps = 72) {
+  const loops = chains(prof).flatMap((c) => thickOutline(c, prof.t));
+  const pos = [];
+  const nrm = [];
+  const index = [];
+  let base = 0;
+  for (const ol of loops) {
+    const m = ol.length;
+    for (let k = 0; k <= steps; k++) {
+      const a = (k / steps) * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      for (const o of ol) {
+        pos.push(o.x * c, o.y, o.x * s);
+        nrm.push(o.nx * c, o.ny, o.nx * s);
+      }
+    }
+    for (let k = 0; k < steps; k++) {
+      for (let j = 0; j < m - 1; j++) {
+        const a = base + k * m + j, b = a + 1, cc = a + m, d = cc + 1;
+        index.push(a, cc, b, b, cc, d);
+      }
+    }
+    base += (steps + 1) * m;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setIndex(index);
+  return g;
+}
+
+function checkerTexture(n = 8) {
+  const c = document.createElement('canvas');
+  c.width = 64 * n;
+  c.height = 128;
+  const x = c.getContext('2d');
+  for (let i = 0; i < n * 2; i++)
+    for (let j = 0; j < 4; j++) {
+      x.fillStyle = (i + j) % 2 ? '#111' : '#fff';
+      x.fillRect(i * 32, j * 32, 32, 32);
+    }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function bannerTexture(text, bg = '#ff2d55', fg = '#fff') {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 160;
+  const x = c.getContext('2d');
+  x.fillStyle = bg;
+  x.fillRect(0, 0, c.width, c.height);
+  // checker trim
+  for (let i = 0; i < 64; i++) {
+    x.fillStyle = i % 2 ? '#111' : '#fff';
+    x.fillRect(i * 16, 0, 16, 14);
+    x.fillStyle = i % 2 ? '#fff' : '#111';
+    x.fillRect(i * 16, c.height - 14, 16, 14);
+  }
+  x.fillStyle = fg;
+  x.font = 'italic 900 92px system-ui, sans-serif';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.fillText(text, c.width / 2, c.height / 2 + 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export class TrackView {
+  constructor(scene, track, world) {
+    this.scene = scene;
+    this.track = track;
+    this.world = world;
+    this.group = new THREE.Group();
+    this.group.name = 'track';
+    scene.add(this.group);
+    this.animated = []; // {update(t)}
+    this.mats = {};
+    this.build();
+  }
+
+  mat(kind, color) {
+    const key = kind + ':' + color;
+    if (!this.mats[key]) {
+      this.mats[key] = kind === 'glass' ? glassMat() : kind === 'metal' ? metalMat() : plasticMat(PALETTE[color % PALETTE.length]);
+    }
+    return this.mats[key];
+  }
+
+  add(mesh, shadow = true) {
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  build() {
+    for (const p of this.track.all) {
+      if (p.type === 'channel') this.channel(p);
+      else if (p.type === 'revolution') this.revolution(p);
+      else if (p.type === 'plinko') this.plinko(p);
+      else if (p.type === 'gate') this.gate(p);
+      else if (p.type === 'posts') this.posts(p);
+      else if (p.type === 'paddles') this.paddles(p);
+    }
+    this.supports();
+    this.finish();
+  }
+
+  channel(p) {
+    const g = channelGeometry(p);
+    const m = this.mat(p.material, p.color);
+    if (p.spin) {
+      // spinning tumbler: rotate about the tube's own (straight) axis
+      const P = p.path;
+      const R = p.profile.w / 2 + p.profile.t / 2;
+      const ax = new THREE.Vector3(P.cx[0] + P.bx[0] * R, P.cy[0] + P.by[0] * R, P.cz[0] + P.bz[0] * R);
+      const dir = new THREE.Vector3(P.tx[0], P.ty[0], P.tz[0]).normalize();
+      g.translate(-ax.x, -ax.y, -ax.z);
+      const pivot = new THREE.Object3D();
+      pivot.position.copy(ax);
+      this.group.add(pivot);
+      const mesh = new THREE.Mesh(g, m);
+      mesh.castShadow = false;
+      pivot.add(mesh);
+      // stripes so the spin reads
+      const stripes = new THREE.Mesh(
+        new THREE.CylinderGeometry(R + 0.03, R + 0.03, p.len * 0.96, 24, 1, true),
+        new THREE.MeshStandardMaterial({ color: PALETTE[(p.color + 3) % 8], transparent: true, opacity: 0.55, side: THREE.DoubleSide, alphaTest: 0.5, map: stripeTexture() }),
+      );
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      stripes.quaternion.copy(q);
+      stripes.position.copy(dir.clone().multiplyScalar(p.len / 2));
+      pivot.add(stripes);
+      this.animated.push({ update: (t) => pivot.setRotationFromAxisAngle(dir, p.spin * t) });
+      return;
+    }
+    const mesh = this.add(new THREE.Mesh(g, m), p.material !== 'glass');
+    if (p.material === 'glass') mesh.renderOrder = 2;
+    if (p.boost) this.boostStrip(p);
+  }
+
+  boostStrip(p) {
+    // glowing chevrons on the floor
+    const n = Math.floor(p.len * (p.boostRange[1] - p.boostRange[0]) / 1.4);
+    const geo = new THREE.BufferGeometry();
+    const pos = [];
+    for (let i = 0; i < n; i++) {
+      const s = p.len * p.boostRange[0] + i * 1.4 + 0.3;
+      const f = p.frameAtS(s);
+      const up = 0.02;
+      const pt = (lat, fwd) => [f.px + f.nx * lat + f.tx * fwd + f.bx * up, f.py + f.ny * lat + f.ty * fwd + f.by * up, f.pz + f.nz * lat + f.tz * fwd + f.bz * up];
+      const a = pt(-0.9, 0), b = pt(0, 0.6), c = pt(0.9, 0), d = pt(0, 0.25);
+      pos.push(...a, ...b, ...d, ...b, ...c, ...d);
+    }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const m = new THREE.MeshBasicMaterial({ color: 0x7dffef, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+    const mesh = new THREE.Mesh(geo, m);
+    this.group.add(mesh);
+    this.animated.push({ update: (t) => (m.color.setHSL(0.47 + 0.05 * Math.sin(t * 6), 1, 0.6 + 0.15 * Math.sin(t * 9))) });
+  }
+
+  revolution(p) {
+    const steps = p.kind === 'bowl' ? 64 : 80;
+    if (p.glassRim) {
+      // bowl in colour, the tall rim in glass so you can watch inside
+      const n = p.prof.prims.length - p.rimPrims;
+      const bowl = { ...p.prof, prims: p.prof.prims.slice(0, n) };
+      const rim = { ...p.prof, prims: p.prof.prims.slice(n) };
+      const m1 = this.add(new THREE.Mesh(latheGeometry(bowl, steps), this.mat(p.material, p.color)));
+      m1.position.set(p.cx, p.cy, p.cz);
+      const m2 = this.add(new THREE.Mesh(latheGeometry(rim, steps), this.mat('glass', 0)), false);
+      m2.position.set(p.cx, p.cy, p.cz);
+      m2.renderOrder = 2;
+      // a coloured band round the top so the rim reads
+      const top = p.prof.prims[p.prof.prims.length - 1];
+      const ring = this.add(new THREE.Mesh(new THREE.TorusGeometry(p.R, 0.09, 8, 64), this.mat('plastic', p.color)));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(p.cx, p.cy + Math.max(top.ay, top.by), p.cz);
+      return;
+    }
+    const mesh = this.add(new THREE.Mesh(latheGeometry(p.prof, steps), this.mat(p.material, p.color)));
+    mesh.position.set(p.cx, p.cy, p.cz);
+  }
+
+  plinko(p) {
+    const grp = new THREE.Group();
+    // local frame: x = L (lateral), y = Nn (normal), z = D (down-slope)
+    const m4 = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.L), new THREE.Vector3(...p.Nn), new THREE.Vector3(...p.D));
+    grp.quaternion.setFromRotationMatrix(m4);
+    grp.position.set(...p.O);
+    this.group.add(grp);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(p.W + 0.3, 0.2, p.len), this.mat('plastic', p.color));
+    board.position.set(0, -0.1, p.len / 2);
+    board.receiveShadow = true;
+    board.castShadow = true;
+    grp.add(board);
+    const wallM = this.mat('plastic', (p.color + 2) % 8);
+    for (const sgn of [-1, 1]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, p.cover + 0.1, p.len), wallM);
+      w.position.set((sgn * (p.W + 0.16)) / 2, p.cover / 2, p.len / 2);
+      w.castShadow = true;
+      grp.add(w);
+    }
+    // collector walls
+    for (const [ad, al, bd, bl] of p.walls) {
+      const dx = bl - al, dz = bd - ad;
+      const L = Math.hypot(dx, dz);
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, p.cover * 0.8, L), wallM);
+      w.position.set((al + bl) / 2, p.cover * 0.4, (ad + bd) / 2);
+      w.rotation.y = Math.atan2(dx, dz);
+      grp.add(w);
+    }
+    // pegs (instanced) with flash
+    const pegGeo = new THREE.CylinderGeometry(p.pegR, p.pegR, p.cover, 12);
+    const pegMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.6 });
+    const pegs = new THREE.InstancedMesh(pegGeo, pegMat, p.pegs.length);
+    const mm = new THREE.Matrix4();
+    p.pegs.forEach(([d, l], i) => {
+      mm.makeTranslation(l, p.cover / 2, d);
+      pegs.setMatrixAt(i, mm);
+      pegs.setColorAt(i, new THREE.Color(0xffffff));
+    });
+    pegs.castShadow = true;
+    grp.add(pegs);
+    const col = new THREE.Color();
+    this.animated.push({
+      update: () => {
+        for (let i = 0; i < p.pegs.length; i++) {
+          const f = p.flash[i];
+          col.setRGB(1, 1, 1).lerp(new THREE.Color(0xffe14d), f);
+          pegs.setColorAt(i, col);
+        }
+        pegs.instanceColor.needsUpdate = true;
+      },
+    });
+    // glass cover
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(p.W, 0.04, p.len - p.coverFrom), glassMat());
+    cover.position.set(0, p.cover, (p.len + p.coverFrom) / 2);
+    cover.renderOrder = 2;
+    grp.add(cover);
+  }
+
+  gate(p) {
+    if (p.kind === 'backboard') {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(p.width, p.height, 0.06), glassMat());
+      m.renderOrder = 2;
+      const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.U), new THREE.Vector3(...p.V), new THREE.Vector3(...p.W));
+      m.quaternion.setFromRotationMatrix(basis);
+      m.position.set(...p.C);
+      this.group.add(m);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(p.width + 0.1, 0.12, 0.12), this.mat('plastic', 1));
+      frame.quaternion.copy(m.quaternion);
+      frame.position.set(p.C[0] + p.V[0] * p.height / 2, p.C[1] + p.V[1] * p.height / 2, p.C[2] + p.V[2] * p.height / 2);
+      this.group.add(frame);
+      return;
+    }
+    const color = p.kind === 'backstop' ? 0x444c5c : 0xffd23f;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(p.width, p.height, 0.12), new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.3 }));
+    m.castShadow = true;
+    this.group.add(m);
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.U), new THREE.Vector3(...p.V), new THREE.Vector3(...p.W));
+    m.quaternion.setFromRotationMatrix(basis);
+    const upd = () => m.position.set(...p.C);
+    upd();
+    this.animated.push({ update: upd });
+    if (p.kind === 'gate') {
+      // stripes
+      m.material = new THREE.MeshStandardMaterial({ map: gateTexture(), roughness: 0.4 });
+    }
+  }
+
+  posts(p) {
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 20);
+    p.posts.forEach((q, i) => {
+      const mat = new THREE.MeshStandardMaterial({ color: 0xff3d7f, emissive: 0xff3d7f, emissiveIntensity: 0.15, roughness: 0.25, metalness: 0.2 });
+      const m = new THREE.Mesh(geo, mat);
+      m.scale.set(q.r, q.h, q.r);
+      m.position.set(q.x + q.ax * q.h * 0.5, q.y + q.ay * q.h * 0.5, q.z + q.az * q.h * 0.5);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(q.ax, q.ay, q.az));
+      m.castShadow = true;
+      this.group.add(m);
+      // cap ring
+      const cap = new THREE.Mesh(new THREE.TorusGeometry(q.r * 1.05, 0.07, 8, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe14d, emissiveIntensity: 0.2 }));
+      cap.position.set(q.x + q.ax * q.h, q.y + q.ay * q.h, q.z + q.az * q.h);
+      cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(q.ax, q.ay, q.az));
+      this.group.add(cap);
+      this.animated.push({
+        update: () => {
+          const f = p.flash[i];
+          mat.emissiveIntensity = 0.15 + f * 2.5;
+          cap.material.emissiveIntensity = 0.2 + f * 3;
+          const s = 1 + f * 0.25;
+          m.scale.set(q.r * s, q.h, q.r * s);
+        },
+      });
+    });
+  }
+
+  paddles(p) {
+    const pivot = new THREE.Object3D();
+    pivot.position.set(...p.hub);
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.T), new THREE.Vector3(...p.B), new THREE.Vector3(...p.N));
+    pivot.quaternion.setFromRotationMatrix(basis);
+    this.group.add(pivot);
+    const wheel = new THREE.Object3D();
+    pivot.add(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, p.width + 0.6, 16), metalMat());
+    hub.rotation.x = Math.PI / 2;
+    wheel.add(hub);
+    const pm = new THREE.MeshPhysicalMaterial({ color: PALETTE[(p.index + 5) % 8], roughness: 0.35, clearcoat: 0.6 });
+    for (let k = 0; k < p.n; k++) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, p.R, p.width - 0.1), pm);
+      const a = (k * Math.PI * 2) / p.n;
+      // local: x = T, y = B; paddle points along -B rotated toward +T by angle
+      blade.position.set(Math.sin(a) * p.R * 0.5, -Math.cos(a) * p.R * 0.5, 0);
+      blade.rotation.z = a;
+      blade.castShadow = true;
+      wheel.add(blade);
+    }
+    // in pivot space, the paddle angle th rotates -B toward +T: about +z (N)
+    this.animated.push({ update: () => (wheel.rotation.z = p.angle) });
+    // posts holding the axle
+    for (const sgn of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, p.R + p.gap + 0.4, 8), metalMat());
+      post.position.set(0, -(p.R + p.gap) / 2 + 0.2, (sgn * (p.width + 0.5)) / 2);
+      pivot.add(post);
+    }
+  }
+
+  // support poles down to the ground (or onto a piece below)
+  supports() {
+    const poles = [];
+    const ball = { px: 0, py: 0, pz: 0, r: 0.25, id: -9 };
+    const hit = { n: 0 };
+    const fakeWorld = { contact: () => hit.n++ };
+    const blocked = (x, y, z, self) => {
+      ball.px = x; ball.py = y; ball.pz = z;
+      for (const q of this.world.piecesNear(x, y, z)) {
+        if (q === self || q.type === 'gap') continue;
+        hit.n = 0;
+        q.collide(ball, fakeWorld);
+        if (hit.n) return true;
+      }
+      return false;
+    };
+    for (const p of this.track.route) {
+      if (p.type !== 'channel' || p.spin) continue;
+      const P = p.path;
+      const every = 6;
+      for (let s = 2; s < p.len - 1; s += every) {
+        const f = p.frameAtS(s);
+        if (f.by < 0.55) continue; // steep/inverted bits (loops) hang from their neighbours
+        const x = f.px - f.bx * 0.15, z = f.pz - f.bz * 0.15;
+        let y0 = f.py - f.by * 0.15;
+        let y1 = 0;
+        for (let y = y0 - 1.2; y > 0.3; y -= 0.5) {
+          if (blocked(x, y, z, p)) {
+            y1 = y + 0.2;
+            break;
+          }
+        }
+        if (y0 - y1 > 0.6) poles.push([x, y0, z, y1]);
+      }
+      void P;
+    }
+    for (const sp of this.track.supports) poles.push([sp.x, sp.y1, sp.z, 0, sp.r]);
+    if (this.track.bowl) {
+      const b = this.track.bowl;
+      poles.push([b.cx, b.cy - 0.2, b.cz, 0, 0.6]);
+    }
+    for (const p of this.track.route) {
+      if (p.type === 'revolution' && p.kind !== 'bowl') {
+        for (let k = 0; k < 3; k++) {
+          const a = (k / 3) * Math.PI * 2 + 0.4;
+          const x = p.cx + Math.cos(a) * p.R * 0.85, z = p.cz + Math.sin(a) * p.R * 0.85;
+          poles.push([x, p.cy + p.depth * 0.6, z, 0, 0.14]);
+        }
+      }
+    }
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 10);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.6, metalness: 0.1 });
+    const inst = new THREE.InstancedMesh(geo, mat, poles.length);
+    const m = new THREE.Matrix4();
+    poles.forEach(([x, y0, z, y1, r = 0.11], i) => {
+      const h = Math.max(0.01, y0 - y1);
+      m.makeScale(r, h, r).setPosition(x, (y0 + y1) / 2, z);
+      inst.setMatrixAt(i, m);
+    });
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    this.group.add(inst);
+    // feet
+    const feet = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.2, 0.12, 16), mat, poles.length);
+    poles.forEach(([x, , z, y1, r = 0.11], i) => {
+      m.makeScale(r * 3, 1, r * 3).setPosition(x, y1 + 0.06, z);
+      feet.setMatrixAt(i, m);
+    });
+    feet.receiveShadow = true;
+    this.group.add(feet);
+  }
+
+  finish() {
+    const tr = this.track;
+    const f = tr.finishFrame;
+    if (!f) return;
+    // checkered strip across the floor
+    const w = 2.6;
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.5), new THREE.MeshBasicMaterial({ map: checkerTexture(4) }));
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(f.nx, f.ny, f.nz), new THREE.Vector3(f.tx, f.ty, f.tz), new THREE.Vector3(f.bx, f.by, f.bz));
+    strip.quaternion.setFromRotationMatrix(basis);
+    strip.position.set(f.px + f.bx * 0.012, f.py + f.by * 0.012, f.pz + f.bz * 0.012);
+    this.group.add(strip);
+    // arch
+    const archM = new THREE.MeshStandardMaterial({ color: 0x222831, roughness: 0.4, metalness: 0.5 });
+    const H = 3.4;
+    for (const sgn of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, H, 10), archM);
+      post.position.set(f.px + f.nx * sgn * 1.9 + f.bx * (H / 2 - 0.6), f.py + f.ny * sgn * 1.9 + f.by * (H / 2 - 0.6), f.pz + f.nz * sgn * 1.9 + f.bz * (H / 2 - 0.6));
+      post.castShadow = true;
+      this.group.add(post);
+    }
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.75, 0.08), [archM, archM, archM, archM, new THREE.MeshBasicMaterial({ map: bannerTexture('FINISH') }), new THREE.MeshBasicMaterial({ map: bannerTexture('FINISH') })]);
+    const b2 = new THREE.Matrix4().makeBasis(new THREE.Vector3(-f.nx, -f.ny, -f.nz), new THREE.Vector3(f.bx, f.by, f.bz), new THREE.Vector3(-f.tx, -f.ty, -f.tz));
+    banner.quaternion.setFromRotationMatrix(b2);
+    banner.position.set(f.px + f.bx * (H - 0.75), f.py + f.by * (H - 0.75), f.pz + f.bz * (H - 0.75));
+    banner.castShadow = true;
+    this.group.add(banner);
+    // start banner over the gate
+    if (tr.gate) {
+      const g = tr.gate;
+      const gf = g.f;
+      const sb = new THREE.Mesh(new THREE.BoxGeometry(g.width + 0.6, 0.75, 0.08), [archM, archM, archM, archM, new THREE.MeshBasicMaterial({ map: bannerTexture('START', '#16c172') }), new THREE.MeshBasicMaterial({ map: bannerTexture('START', '#16c172') })]);
+      const b3 = new THREE.Matrix4().makeBasis(new THREE.Vector3(-gf.nx, -gf.ny, -gf.nz), new THREE.Vector3(gf.bx, gf.by, gf.bz), new THREE.Vector3(-gf.tx, -gf.ty, -gf.tz));
+      sb.quaternion.setFromRotationMatrix(b3);
+      sb.position.set(gf.px + gf.bx * 2.8, gf.py + gf.by * 2.8, gf.pz + gf.bz * 2.8);
+      this.group.add(sb);
+      for (const sgn of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.0, 10), archM);
+        const lat = sgn * (g.width / 2 + 0.3);
+        post.position.set(gf.px + gf.nx * lat + gf.bx * 1.4, gf.py + gf.ny * lat + gf.by * 1.4, gf.pz + gf.nz * lat + gf.bz * 1.4);
+        this.group.add(post);
+      }
+    }
+  }
+
+  update(t) {
+    for (const a of this.animated) a.update(t);
+  }
+}
+
+let _stripe = null;
+function stripeTexture() {
+  if (_stripe) return _stripe;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff';
+  for (let i = 0; i < 4; i++) {
+    x.beginPath();
+    x.moveTo(i * 16, 0);
+    x.lineTo(i * 16 + 8, 0);
+    x.lineTo(i * 16 + 8 + 32, 64);
+    x.lineTo(i * 16 + 32, 64);
+    x.fill();
+  }
+  _stripe = new THREE.CanvasTexture(c);
+  _stripe.wrapS = _stripe.wrapT = THREE.RepeatWrapping;
+  _stripe.repeat.set(3, 4);
+  return _stripe;
+}
+
+let _gate = null;
+function gateTexture() {
+  if (_gate) return _gate;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 16; i++) {
+    x.fillStyle = i % 2 ? '#111' : '#ffd23f';
+    x.beginPath();
+    x.moveTo(i * 24 - 32, 64);
+    x.lineTo(i * 24 - 8, 64);
+    x.lineTo(i * 24 + 24, 0);
+    x.lineTo(i * 24, 0);
+    x.fill();
+  }
+  _gate = new THREE.CanvasTexture(c);
+  _gate.colorSpace = THREE.SRGBColorSpace;
+  return _gate;
+}

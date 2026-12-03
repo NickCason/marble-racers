@@ -90,6 +90,7 @@ class Contact {
     this.massN = 0;
     this.kind = 0; // piece-provided tag (audio/material)
     this.boost = 0; // conveyor: extra tangential surface speed
+    this.crrMul = 1; // surface rolling-resistance multiplier
   }
 }
 
@@ -163,7 +164,7 @@ export class World {
 
   // Add a contact (called by pieces). eMul/muMul scale the ball's own bounce
   // and grip (1 = an ordinary track surface).
-  contact(a, nx, ny, nz, depth, vsx, vsy, vsz, kind = 1, eMul = 1, muMul = 1) {
+  contact(a, nx, ny, nz, depth, vsx, vsy, vsz, kind = 1, eMul = 1, muMul = 1, crrMul = 1) {
     if (this.nContacts >= this.contacts.length) {
       for (let i = 0; i < 128; i++) this.contacts.push(new Contact());
     }
@@ -186,6 +187,7 @@ export class World {
     c.vsx = vsx; c.vsy = vsy; c.vsz = vsz;
     c.e = Math.min(0.98, a.e * eMul);
     c.mu = a.mu * muMul;
+    c.crrMul = crrMul;
     c.kind = kind;
     c.jn = 0; c.jtx = 0; c.jty = 0; c.jtz = 0;
     c.boost = 0;
@@ -285,7 +287,7 @@ export class World {
       let rx = a.wx - wn * c.nx, ry = a.wy - wn * c.ny, rz = a.wz - wn * c.nz;
       const rl = Math.hypot(rx, ry, rz);
       if (rl > 1e-6) {
-        const dW = Math.min(rl, a.crr * a.r * c.jn * a.invI);
+        const dW = Math.min(rl, a.crr * c.crrMul * a.r * c.jn * a.invI);
         rx /= rl; ry /= rl; rz /= rl;
         a.wx -= rx * dW; a.wy -= ry * dW; a.wz -= rz * dW;
       }
@@ -299,7 +301,7 @@ export class World {
         a.bumpPhase += sp * this.dt / (a.r * 0.63);
         if (a.bumpPhase > 1) {
           a.bumpPhase -= 1;
-          const kick = a.bumpy * Math.min(sp, 14) * 0.012 * (0.5 + a._rand());
+          const kick = a.bumpy * Math.min(sp, 14) * 0.002 * (0.5 + a._rand());
           a.vx += c.nx * kick; a.vy += c.ny * kick; a.vz += c.nz * kick;
         }
       }
@@ -483,6 +485,7 @@ export class World {
               c.e = Math.sqrt(A.eBall * B.eBall);
               c.mu = 0.5 * Math.sqrt(A.mu * B.mu);
               c.kind = 2;
+              c.crrMul = 1;
               c.jn = 0; c.jtx = 0; c.jty = 0; c.jtz = 0;
               c.boost = 0;
             }

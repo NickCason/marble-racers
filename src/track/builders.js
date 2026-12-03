@@ -59,13 +59,16 @@ export function helix(t, R, turns, pitch, dir = 1, bank = null) {
   });
 }
 
-// Dive: pitch goes down to `deep` and back to the entry pitch over L.
-export function dive(t, L, deep, exitPitch = t.pitch) {
+// Dive: pitch goes down to `deep` and back to `exitPitch` over L. The crest
+// (convex, where fast marbles take off) eases over the first `inFrac` of the
+// run; the bottom (concave, marbles are pressed in) over the last `outFrac`.
+export function dive(t, L, deep, exitPitch = t.pitch, inFrac = 0.45, outFrac = 0.3) {
   const p0 = t.pitch;
   return t.run(L, {
     pitchAt: (u) => {
-      if (u < 0.5) return p0 + (deep - p0) * smoother(u / 0.5);
-      return deep + (exitPitch - deep) * smoother((u - 0.5) / 0.5);
+      if (u < inFrac) return p0 + (deep - p0) * smooth(u / inFrac);
+      if (u > 1 - outFrac) return deep + (exitPitch - deep) * smooth((u - (1 - outFrac)) / outFrac);
+      return deep;
     },
   });
 }

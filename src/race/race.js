@@ -1,0 +1,310 @@
+// A race on a built track: the grid, the gate, progress along the route,
+// places, the finish (timed between physics steps), marbles that leave the
+// track (a drone carries them back), stuck marbles, and broadcast events.
+// Pure logic - no rendering - so the validator runs it headless.
+
+import { Ball } from '../physics/world.js';
+import { ballProps } from '../marbles/physics.js';
+
+export class Racer {
+  constructor(id, def, ball) {
+    this.id = id;
+    this.def = def;
+    this.name = def.name || 'Marble ' + id;
+    this.ball = ball;
+    this.slot = -1;
+    this.piece = 0;
+    this.progress = 0;
+    this.best = 0;
+    this.prevProgress = 0;
+    this.bestAt = 0; // race time when best last grew
+    this.lostFor = 0; // seconds without a piece claiming it
+    this.finished = false;
+    this.finishTime = 0;
+    this.place = 0;
+    this.prevPlace = 0;
+    this.rescues = 0;
+    this.nudges = 0;
+    this.rescue = null; // {t, dur, from:[..], to:{..}}
+    this.topSpeed = 0;
+    this.speed = 0;
+    this.air = 0;
+    this.bestAir = 0;
+    this.hits = 0;
+    this.feature = null;
+    this.gap = 0; // seconds behind the leader (estimate)
+    this.avgSpeed = 0; // smoothed speed (stuck detection)
+    this.lastRescueAt = -100; // progress where it was last rescued
+    this.trail = null; // render
+  }
+}
+
+export class Race {
+  constructor(world, track, defs, opts = {}) {
+    this.world = world;
+    this.track = track;
+    this.racers = [];
+    this.state = 'grid'; // grid -> countdown -> running -> done
+    this.t = 0; // race clock (from GO)
+    this.clock = 0; // wall time since creation
+    this.events = [];
+    this.order = [];
+    this.leader = null;
+    this.finishers = 0;
+    this.maxTime = opts.maxTime ?? 300;
+    this.afterWinner = opts.afterWinner ?? 45;
+    this.winnerTime = 0;
+    this.onEvent = opts.onEvent || null;
+    this.countdown = 0;
+    this._lastFeatureLabel = null;
+    // place marbles on the grid (shuffled order = the draw)
+    const slots = track.slots;
+    const order = opts.gridOrder || defs.map((_, i) => i);
+    defs.forEach((def, i) => {
+      const ball = world.addBall(new Ball(i + 1, ballProps(def)));
+      const r = new Racer(i + 1, def, ball);
+      const slot = slots[order.indexOf(i) % slots.length];
+      r.slot = order.indexOf(i);
+      // centre one radius above the tray floor
+      ball.setPos(slot.x + slot.bx * (ball.r + 0.02), slot.y + slot.by * (ball.r + 0.02), slot.z + slot.bz * (ball.r + 0.02));
+      this.racers.push(r);
+    });
+    this.order = this.racers.slice();
+    this._rank();
+  }
+
+  emit(type, data = {}) {
+    const e = { type, t: this.t, ...data };
+    this.events.push(e);
+    if (this.events.length > 200) this.events.shift();
+    if (this.onEvent) this.onEvent(e);
+  }
+
+  startCountdown(sec = 3) {
+    this.state = 'countdown';
+    this.countdown = sec;
+    this.emit('countdown', { n: sec });
+  }
+
+  go() {
+    this.state = 'running';
+    this.t = 0;
+    if (this.track.gate) this.track.gate.opening = true;
+    this.emit('go');
+  }
+
+  // Call after every physics step: precise finish times.
+  afterStep(dt) {
+    if (this.state !== 'running') return;
+    this.t += dt;
+    const fs = this.track.finishS;
+    const fp = this.track.finishPiece;
+    for (const r of this.racers) {
+      if (r.finished || r.rescue) continue;
+      if (r.progress < fs - 10) continue;
+      const local = fp.progress(r.ball);
+      if (local < 0) continue;
+      const s = fp.s0 + local;
+      if (s >= fs) {
+        const p0 = r.prevStepS ?? r.progress;
+        const f = s > p0 ? (fs - p0) / (s - p0) : 1;
+        this._finish(r, this.t - dt * (1 - Math.max(0, Math.min(1, f))));
+      }
+      r.prevStepS = s;
+    }
+  }
+
+  _finish(r, time) {
+    r.finished = true;
+    r.finishTime = time;
+    this.finishers++;
+    if (this.finishers === 1) this.winnerTime = time;
+    r.progress = Math.max(r.progress, this.track.finishS);
+    this._rank();
+    this.emit('finish', { racer: r, place: this.finishers, time });
+    if (this.finishers === this.racers.length) this._end();
+  }
+
+  _end() {
+    if (this.state === 'done') return;
+    this.state = 'done';
+    // anyone left: rank by progress
+    this._rank();
+    this.emit('done');
+  }
+
+  // Call once per rendered frame (or every few steps headless).
+  update(dt) {
+    this.clock += dt;
+    if (this.state === 'countdown') {
+      const before = Math.ceil(this.countdown);
+      this.countdown -= dt;
+      const after = Math.ceil(this.countdown);
+      if (after !== before && after > 0) this.emit('countdown', { n: after });
+      if (this.countdown <= 0) this.go();
+      return;
+    }
+    if (this.state !== 'running') {
+      if (this.state === 'done') this._rescues(dt);
+      return;
+    }
+    const tr = this.track;
+    const route = tr.route;
+    for (const r of this.racers) {
+      const b = r.ball;
+      r.speed = b.speed();
+      if (r.rescue) continue;
+      r.avgSpeed += (r.speed - r.avgSpeed) * Math.min(1, dt * 0.8);
+      if (!r.finished) {
+        if (r.speed > r.topSpeed) r.topSpeed = r.speed;
+        if (b.inContact) {
+          if (r.air > 0.55 && r.air > r.bestAir) {
+            r.bestAir = r.air;
+            if (r.air > 0.8) this.emit('air', { racer: r, time: r.air });
+          }
+          r.air = 0;
+        } else r.air += dt;
+        if (b.lastHitKind === 2 && b.lastHit > 2.5) r.hits++;
+      }
+      // progress: latest route piece (near the current one) that claims it
+      let found = -1;
+      let s = 0;
+      const lo = Math.max(0, r.piece - 1);
+      const hi = Math.min(route.length - 1, r.piece + 3);
+      for (let k = hi; k >= lo; k--) {
+        const p = route[k];
+        const ls = p.progress(b);
+        if (ls >= 0) {
+          found = k;
+          s = p.s0 + ls;
+          break;
+        }
+      }
+      if (found >= 0) {
+        r.piece = found;
+        r.prevProgress = r.progress;
+        if (!r.finished) r.progress = s;
+        r.lostFor = 0;
+        if (r.progress > r.best + 0.8) {
+          r.best = r.progress;
+          r.bestAt = this.t;
+        }
+        const f = route[found].feature;
+        r.feature = f;
+      } else {
+        r.lostFor += dt;
+      }
+      if (r.finished) continue;
+      // fell off: no piece for a while, or far below the track
+      if (r.lostFor > 1.1 || b.py < tr.minY - 6) {
+        this._startRescue(r, 'off');
+        continue;
+      }
+      // stuck: barely moving and no new best for a while (orbiting in a
+      // funnel or bouncing on plinko pegs is moving, not stuck); or no new
+      // best for very long whatever it's doing (rocking in a dip)
+      const since = this.t - r.bestAt;
+      if (since > 5 && r.avgSpeed < 1.0 && r.nudges < 2 + r.rescues * 2) {
+        r.nudges++;
+        r.bestAt = this.t - 2.5; // next nudge in 2.5 s if still stuck
+        const pt = tr.pointAt(r.progress);
+        b.vx += pt.dx * 3.5; b.vy += pt.dy * 3.5 + 1.5; b.vz += pt.dz * 3.5;
+        this.emit('nudge', { racer: r });
+      } else if ((since > 11 && r.avgSpeed < 1.0) || since > 24) {
+        this._startRescue(r, 'stuck');
+      }
+    }
+    this._rescues(dt);
+    this._rank();
+    if (this.t > this.maxTime || (this.finishers > 0 && this.t - this.winnerTime > this.afterWinner)) this._end();
+  }
+
+  _startRescue(r, why) {
+    const b = r.ball;
+    let target = why === 'stuck' ? r.best + 2.5 : Math.max(0, r.best - 2.5);
+    // rescued here before? put it past the trouble this time
+    if (Math.abs(r.best - r.lastRescueAt) < 6) {
+      const i = this.track.pieceIndexAt(r.best);
+      const next = this.track.route[Math.min(this.track.route.length - 1, i + 1)];
+      target = Math.max(target, next.s0 + 1.5);
+    }
+    r.lastRescueAt = r.best;
+    // never set it down where it needs a run-up (a loop's dive, a kicker)
+    const route = this.track.route;
+    for (let k = 0; k < 6; k++) {
+      const i = this.track.pieceIndexAt(target);
+      const p = route[i];
+      const nxt = route[i + 1];
+      if (p.needsSpeed || (nxt && nxt.needsSpeed && p.s0 + p.len - target < 12) || p.type === 'gap') {
+        if (i + 1 >= route.length) break;
+        target = route[i + 1].s0 + Math.min(1.5, route[i + 1].len * 0.5);
+      } else break;
+    }
+    const sp = this.track.spawnAt(target, b.r);
+    r.rescue = { t: 0, dur: 1.5, from: [b.px, b.py, b.pz], to: sp, why };
+    r.rescues++;
+    r.lostFor = 0;
+    b.frozen = true;
+    b.ghost = true;
+    b.vx = b.vy = b.vz = 0;
+    b.wx = b.wy = b.wz = 0;
+    this.emit('rescue', { racer: r, why, at: r.best, piece: this.track.pieceIndexAt(r.best) });
+  }
+
+  _rescues(dt) {
+    for (const r of this.racers) {
+      const q = r.rescue;
+      if (!q) continue;
+      q.t += dt;
+      const b = r.ball;
+      const f = Math.min(1, q.t / q.dur);
+      const e = f * f * (3 - 2 * f);
+      const to = q.to;
+      const lift = Math.max(q.from[1], to.y) + 4;
+      // up, over, down: a drone's carry
+      const x = q.from[0] + (to.x - q.from[0]) * e;
+      const z = q.from[2] + (to.z - q.from[2]) * e;
+      const yLin = q.from[1] + (to.y - q.from[1]) * e;
+      const y = yLin + (lift - Math.max(q.from[1], to.y)) * Math.sin(Math.PI * f) + (f < 1 ? 0 : 0);
+      b.px = x; b.py = y; b.pz = z;
+      b.sx = x; b.sy = y; b.sz = z;
+      if (f >= 1) {
+        r.rescue = null;
+        b.frozen = false;
+        b.ghost = false;
+        b.setPos(to.x, to.y, to.z);
+        b.vx = to.dx * 2.5; b.vy = to.dy * 2.5; b.vz = to.dz * 2.5;
+        r.progress = to.s;
+        r.best = Math.max(r.best, to.s);
+        r.bestAt = this.t;
+        r.piece = this.track.pieceIndexAt(to.s);
+        r.lostFor = 0;
+      }
+    }
+  }
+
+  _rank() {
+    const prevLeader = this.leader;
+    const list = this.racers.slice().sort((a, b) => {
+      if (a.finished !== b.finished) return a.finished ? -1 : 1;
+      if (a.finished) return a.finishTime - b.finishTime;
+      return b.progress - a.progress;
+    });
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      r.prevPlace = r.place;
+      r.place = i + 1;
+    }
+    this.order = list;
+    this.leader = list[0];
+    if (this.state === 'running' && prevLeader && this.leader !== prevLeader && !this.leader.finished) {
+      this.emit('lead', { racer: this.leader, from: prevLeader });
+    }
+    // gaps: distance behind the leader / leader's speed
+    const L = list[0];
+    for (const r of list) {
+      if (r.finished) r.gap = r.finishTime - (this.winnerTime || r.finishTime);
+      else r.gap = (L.progress - r.progress) / Math.max(4, L.speed || 6);
+    }
+  }
+}

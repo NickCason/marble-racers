@@ -36,7 +36,8 @@ export function makeProfile(kind, p) {
   const t = p.t ?? 0.14;
   const prims = [];
   const w = p.w;
-  const h = p.h ?? 1.0;
+  // a tube's height is its diameter (the physics culls contacts above h)
+  const h = kind === 'tube' ? w : p.h ?? 1.0;
   switch (kind) {
     case 'u': {
       const rf = Math.min(p.rf ?? 0.45, w * 0.3, h * 0.9);
@@ -61,17 +62,23 @@ export function makeProfile(kind, p) {
       break;
     }
     case 'rails': {
-      // Two running rails the marble rests between, plus guard rails up the
-      // sides that keep it on in curves. g = half the gap between rail centres.
+      // Two running rails the marble rests between, plus a cage of guard
+      // rails up each side, spaced so even a mini marble can't slip between.
+      // g = half the gap between the running rails' centres.
       const g = p.g ?? 0.36;
       const rr = p.rr ?? 0.07;
       const gw = w / 2;
       prims.push(arc(-g, 0, rr, -Math.PI, Math.PI));
       prims.push(arc(g, 0, rr, -Math.PI, Math.PI));
-      prims.push(arc(-gw, h * 0.55, rr, -Math.PI, Math.PI));
-      prims.push(arc(gw, h * 0.55, rr, -Math.PI, Math.PI));
-      prims.push(arc(-gw * 0.92, h, rr, -Math.PI, Math.PI));
-      prims.push(arc(gw * 0.92, h, rr, -Math.PI, Math.PI));
+      // guard positions for a 2.6-wide track; every gap between neighbouring
+      // rails is under a mini marble's diameter (0.72)
+      const guards = [[0.78, 0.3], [1.05, 0.72], [1.12, 1.15]];
+      const sx = gw / 1.3;
+      for (const [gx0, fy] of guards) {
+        const gx = gx0 * sx;
+        prims.push(arc(-gx, fy * h, rr, -Math.PI, Math.PI));
+        prims.push(arc(gx, fy * h, rr, -Math.PI, Math.PI));
+      }
       break;
     }
     case 'flat': {
@@ -101,7 +108,10 @@ export function makeProfile(kind, p) {
   for (const q of prims) {
     q.ay += t / 2; q.by += t / 2; q.cy += t / 2;
   }
-  return { kind, t, w, h, prims, closed: kind === 'tube', params: { ...p, t } };
+  // one-sided walls: anything whose centre is inside the channel's outline
+  // is always pushed further in (never out through a wall it's crossed)
+  const oneSided = kind !== 'rails';
+  return { kind, t, w, h, prims, closed: kind === 'tube', oneSided, params: { ...p, t } };
 }
 
 // Lerp two profiles of the same kind (used for flared catchers and
@@ -126,6 +136,9 @@ export function profileContacts(prof, px, py, r, out) {
   const reach = r + prof.t / 2;
   let n = 0;
   const prims = prof.prims;
+  // inside the outline? then walls are one-sided: segments push along their
+  // left (inside) normal, arcs toward their centre
+  const inside = prof.oneSided && Math.abs(px) < prof.w / 2 && py > -0.15 && py < prof.h;
   for (let i = 0; i < prims.length; i++) {
     const q = prims[i];
     let qx, qy; // closest point on the primitive
@@ -134,6 +147,18 @@ export function profileContacts(prof, px, py, r, out) {
       const ey = q.by - q.ay;
       const ll = ex * ex + ey * ey;
       let u = ll > 0 ? ((px - q.ax) * ex + (py - q.ay) * ey) / ll : 0;
+      if (inside && u >= 0 && u <= 1) {
+        const l = Math.sqrt(ll);
+        const nx = -ey / l, ny = ex / l;
+        const ds = (px - q.ax) * nx + (py - q.ay) * ny;
+        if (ds < reach && n < max) {
+          out[n * 3] = nx;
+          out[n * 3 + 1] = ny;
+          out[n * 3 + 2] = reach - ds;
+          n++;
+        }
+        continue;
+      }
       if (u < 0) u = 0;
       else if (u > 1) u = 1;
       qx = q.ax + ex * u;
@@ -147,6 +172,16 @@ export function profileContacts(prof, px, py, r, out) {
       while (a >= q.a0 + TAU) a -= TAU;
       if (a <= q.a1) {
         const d = Math.hypot(dx, dy) || 1e-9;
+        if (inside) {
+          const ds = q.r - d; // distance in from the arc toward its centre
+          if (ds < reach && n < max) {
+            out[n * 3] = -dx / d;
+            out[n * 3 + 1] = -dy / d;
+            out[n * 3 + 2] = reach - ds;
+            n++;
+          }
+          continue;
+        }
         qx = q.cx + (dx / d) * q.r;
         qy = q.cy + (dy / d) * q.r;
       } else {

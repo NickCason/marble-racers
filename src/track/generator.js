@@ -1,0 +1,992 @@
+// Procedural marble runs.
+//
+// A turtle grows the track downhill one FEATURE at a time (runs, turns,
+// helixes, dives, rollers, loops, jumps, funnels, plinko, drops, bumpers,
+// paddle wheels, boost strips, tumblers). Every candidate is checked against
+// an occupancy grid of everything already placed (with clearance above for
+// bouncing marbles) and against the play area; failures retry with new
+// parameters, then fall back to simpler features, then back off a step.
+// A speed estimate for a standard marble decides where loops and jumps can
+// go and when to bleed speed. The result is validated by racing test
+// marbles on it (see validate.js).
+
+import { Turtle, turtleFrame } from '../physics/path.js';
+import { makeProfile } from '../physics/profile.js';
+import { Channel } from './channel.js';
+import { Revolution, Gate, Posts, PaddleWheel, Plinko } from './pieces.js';
+import { Track, Gap } from './track.js';
+import * as B from './builders.js';
+import { RNG } from '../rng.js';
+import { trackName } from './names.js';
+
+const DEG = Math.PI / 180;
+const G_EFF = 20; // 2 g / (1 + k) for a solid marble: v^2 gained per unit drop
+
+export const PROFILES = {
+  std: () => makeProfile('u', { w: 2.8, h: 1.05, rf: 0.5 }),
+  half: () => makeProfile('half', { w: 2.8, h: 1.15 }),
+  tube: () => makeProfile('tube', { w: 2.2 }),
+  rails: () => makeProfile('rails', { w: 2.6, h: 1.1, t: 0.1, rr: 0.04, g: 0.36 }),
+};
+
+export const LENGTHS = {
+  short: { H0: 40, Rmax: 30, minFeatures: 3 },
+  medium: { H0: 60, Rmax: 38, minFeatures: 5 },
+  long: { H0: 84, Rmax: 46, minFeatures: 7 },
+};
+
+// ---------------------------------------------------------------------------
+// Occupancy grid: cells claimed by placed pieces. Each claim records the
+// route distance `g` at which it was made; a new claim conflicts with an old
+// one unless they are close along the route (pieces naturally touch their
+// neighbours).
+class Occ {
+  constructor(cell = 1) {
+    this.cell = cell;
+    this.map = new Map();
+  }
+  key(x, y, z) {
+    return ((x + 4096) * 8192 + (y + 4096)) * 8192 + (z + 4096);
+  }
+  // Test a candidate's spheres (flat [x,y,z,r,g, ...]) against everything
+  // placed AND against itself (a helix's lower turn must clear its upper
+  // turn). Cells closer than `joint` along the route to the claim are fine.
+  // Returns the candidate's cells (Map key -> g) or null on a conflict.
+  place(spheres, joint = 6, selfJoint = 8) {
+    const c = this.cell;
+    const temp = new Map();
+    for (let i = 0; i < spheres.length; i += 5) {
+      const x = spheres[i], y = spheres[i + 1], z = spheres[i + 2], r = spheres[i + 3], g = spheres[i + 4];
+      const x0 = Math.floor((x - r) / c), x1 = Math.floor((x + r) / c);
+      const y0 = Math.floor((y - r) / c), y1 = Math.floor((y + r) / c);
+      const z0 = Math.floor((z - r) / c), z1 = Math.floor((z + r) / c);
+      const rr = (r + c * 0.5) ** 2;
+      for (let a = x0; a <= x1; a++)
+        for (let b = y0; b <= y1; b++)
+          for (let d = z0; d <= z1; d++) {
+            const cx = (a + 0.5) * c - x, cy = (b + 0.5) * c - y, cz = (d + 0.5) * c - z;
+            if (cx * cx + cy * cy + cz * cz > rr) continue;
+            const k = this.key(a, b, d);
+            const o = this.map.get(k);
+            if (o !== undefined && Math.abs(o - g) > joint) return null;
+            const t = temp.get(k);
+            if (t === undefined) temp.set(k, g);
+            else if (Math.abs(t - g) > selfJoint) return null;
+          }
+    }
+    return temp;
+  }
+  mark(temp, keys) {
+    for (const [k, g] of temp) {
+      if (!this.map.has(k)) {
+        this.map.set(k, g);
+        keys.push(k);
+      }
+    }
+  }
+  unmark(keys) {
+    for (const k of keys) this.map.delete(k);
+  }
+}
+
+// ---------------------------------------------------------------------------
+export function generateTrack(world, seed, opts = {}) {
+  const gen = new Generator(world, seed, opts);
+  return gen.build();
+}
+
+class Generator {
+  constructor(world, seed, opts) {
+    this.world = world;
+    this.seed = String(seed);
+    this.rng = new RNG(this.seed);
+    this.opts = opts;
+    this.size = LENGTHS[opts.length || 'medium'];
+    this.racers = opts.racers ?? 12;
+    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, ...(opts.features || {}) };
+    this.occ = new Occ(1);
+    this.steps = [];
+    this.g = 0; // route length so far
+    this.v = 0; // speed estimate (standard marble)
+    this.counts = {};
+    this.colorIdx = this.rng.int(0, 7);
+    this.log = [];
+  }
+
+  nextColor() {
+    this.colorIdx = (this.colorIdx + 1 + this.rng.int(0, 2)) % 8;
+    return this.colorIdx;
+  }
+
+  // ---- sampling pieces into occupancy spheres
+  channelSpheres(ch, g0, out, opts = {}) {
+    const P = ch.path;
+    const prof = ch.profile;
+    const rad = opts.r ?? Math.max(prof.w / 2 + prof.t, prof.h * 0.6) + (opts.clear ?? 0.45);
+    const air = opts.air ?? true;
+    let lastS = -1;
+    for (let i = 0; i < P.n; i++) {
+      if (P.s[i] - lastS < 0.7 && i !== P.n - 1) continue;
+      lastS = P.s[i];
+      const hh = prof.h * 0.5;
+      out.push(P.cx[i] + P.bx[i] * hh, P.cy[i] + P.by[i] * hh, P.cz[i] + P.bz[i] * hh, rad, g0 + P.s[i]);
+      if (air) {
+        const ha = prof.h + 1.1;
+        out.push(P.cx[i] + P.bx[i] * ha, P.cy[i] + P.by[i] * ha, P.cz[i] + P.bz[i] * ha, 1.25, g0 + P.s[i]);
+      }
+    }
+    return out;
+  }
+
+  cylinderSpheres(cx, cz, R, y0, y1, g, out) {
+    for (let y = y0; y <= y1; y += 1.2) {
+      for (let rr = 0; rr <= R; rr += 1.3) {
+        const n = rr === 0 ? 1 : Math.ceil((2 * Math.PI * rr) / 1.3);
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * Math.PI * 2;
+          out.push(cx + Math.cos(a) * rr, y, cz + Math.sin(a) * rr, 1.0, g);
+        }
+      }
+    }
+    return out;
+  }
+
+  inBounds(spheres, minY = 1.2) {
+    const R = this.size.Rmax;
+    for (let i = 0; i < spheres.length; i += 5) {
+      const x = spheres[i], y = spheres[i + 1], z = spheres[i + 2];
+      if (x * x + z * z > R * R) return false;
+      if (y - spheres[i + 3] * 0.5 < minY) return false;
+    }
+    return true;
+  }
+
+  // ---- speed estimate along a channel path
+  speedAfter(ch, v0, lossPerUnit = 0.0022) {
+    const P = ch.path;
+    let v2 = v0 * v0;
+    for (let i = 1; i < P.n; i++) {
+      const ds = P.s[i] - P.s[i - 1];
+      const dh = P.cy[i - 1] - P.cy[i];
+      // turning costs a little (rubbing on banked walls)
+      const turn = Math.abs(P.tx[i] * P.tz[i - 1] - P.tz[i] * P.tx[i - 1]);
+      v2 = v2 * (1 - lossPerUnit * ds - 0.012 * turn) + G_EFF * dh;
+      if (v2 < 0.25) v2 = 0.25;
+    }
+    return Math.sqrt(v2);
+  }
+
+  // ---- commit / undo
+  commit(step, cells) {
+    step.keys = [];
+    this.occ.mark(cells, step.keys);
+    step.g0 = this.g;
+    step.v0 = this.v;
+    step.turtle0 = step.turtleBefore;
+    this.steps.push(step);
+    this.g = step.g1;
+    this.v = step.v1;
+    this.t = step.turtle;
+    this.counts[step.type] = (this.counts[step.type] || 0) + 1;
+    this.log.push(`${step.type} g=${this.g.toFixed(0)} y=${this.t.y.toFixed(1)} v=${this.v.toFixed(1)}`);
+  }
+
+  undo() {
+    const step = this.steps.pop();
+    if (!step || step.type === 'start') {
+      if (step) this.steps.push(step);
+      return false;
+    }
+    this.occ.unmark(step.keys);
+    this.g = step.g0;
+    this.v = step.v0;
+    this.t = step.turtleBefore;
+    this.counts[step.type]--;
+    this.log.push(`undo ${step.type}`);
+    return true;
+  }
+
+  // Try building a step with `make(rng)` up to n times; commit the first that
+  // fits. make() returns a step or null.
+  attempt(make, n = 6) {
+    for (let i = 0; i < n; i++) {
+      const step = make();
+      if (!step) continue;
+      if (!this.inBounds(step.spheres, step.minY ?? 1.2)) continue;
+      const cells = this.occ.place(step.spheres, step.joint ?? 6, step.joint ?? 8);
+      if (!cells) continue;
+      this.commit(step, cells);
+      return true;
+    }
+    return false;
+  }
+
+  // Helper: start a step from the current turtle.
+  begin(type) {
+    return { type, turtleBefore: this.t.clone(), turtle: this.t.clone(), route: [], extras: [], spheres: [], g1: this.g, v1: this.v, labels: [] };
+  }
+
+  // Add a channel to a step.
+  addChannel(step, frames, prof, opts = {}) {
+    const prev = step.route.length ? step.route[step.route.length - 1] : this.lastPiece();
+    if (prev && prev.type === 'channel' && prev.profile.kind === 'tube' && (prof.kind === 'u' || prof.kind === 'half') && !opts.profileB) {
+      // marbles ride high round a tube's walls; give them tall walls to come
+      // down into over the first few units
+      const len = Math.hypot(frames[frames.length - 1].p[0] - frames[0].p[0], frames[frames.length - 1].p[1] - frames[0].p[1], frames[frames.length - 1].p[2] - frames[0].p[2]) || 1;
+      const k = Math.min(1, 4 / Math.max(4, len));
+      opts = { ...opts, profileB: prof, blend: (x) => smoothstep(x / k) };
+      prof = makeProfile(prof.kind, { ...prof.params, h: 2.1 });
+    }
+    const ch = new Channel(frames, prof, { color: opts.color ?? this.curColor, ...opts });
+    ch.vEst = step.v1;
+    step.route.push(ch);
+    this.channelSpheres(ch, step.g1, step.spheres, opts.occ || {});
+    step.g1 += ch.len;
+    step.v1 = this.speedAfter(ch, step.v1, opts.loss);
+    return ch;
+  }
+
+  lastPiece() {
+    for (let i = this.steps.length - 1; i >= 0; i--) {
+      const r = this.steps[i].route;
+      if (r.length) return r[r.length - 1];
+    }
+    return null;
+  }
+
+  profileFor(kind) {
+    return PROFILES[kind]();
+  }
+
+  pickProfile(allowRails = true) {
+    const w = { std: 62, half: 16, tube: this.feat.tube ? 14 : 0 };
+    void allowRails;
+    return this.rng.weighted(w);
+  }
+
+  cruise() {
+    // pick a cruise pitch from the speed: slow -> steeper. Never flatter
+    // than -3.5 deg: rubber and bricks would crawl.
+    const v = this.v;
+    let lo = -6.5, hi = -4;
+    if (v < 5) { lo = -8.5; hi = -6; }
+    else if (v > 12) { lo = -4.5; hi = -3.5; }
+    return this.rng.float(lo, hi) * DEG;
+  }
+
+  // direction (+1 left / -1 right) that turns the heading toward the centre
+  inward() {
+    const t = this.t;
+    const dx = -t.x, dz = -t.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 4) return this.rng.sign();
+    // derivative of heading wrt yaw: (cos yaw, -sin yaw) in (x,z)
+    const dot = Math.cos(t.yaw) * dx - Math.sin(t.yaw) * dz;
+    return dot >= 0 ? 1 : -1;
+  }
+
+  distFromCentre() {
+    return Math.hypot(this.t.x, this.t.z);
+  }
+
+  // ======================================================================
+  build() {
+    const rng = this.rng;
+    const H0 = this.size.H0 * rng.float(0.92, 1.08);
+    const yaw0 = rng.float(0, Math.PI * 2);
+    // start a little off-centre so the first feature has room
+    const sx = -Math.sin(yaw0) * this.size.Rmax * 0.45;
+    const sz = -Math.cos(yaw0) * this.size.Rmax * 0.45;
+    this.t = new Turtle(sx, H0, sz, yaw0, -6 * DEG);
+    this.curColor = this.nextColor();
+    this.placeStart();
+
+    const yFinish = 4.5;
+    let fails = 0;
+    let guard = 0;
+    let lastType = 'start';
+    let specials = 0;
+    while (guard++ < 400) {
+      const h = this.t.y - yFinish;
+      if (h < 9) break;
+      const type = this.chooseFeature(h, lastType, specials);
+      const ok = this.tryFeature(type);
+      if (ok) {
+        fails = 0;
+        lastType = type;
+        if (SPECIAL.has(type)) specials++;
+        if (rng.chance(0.35)) this.curColor = this.nextColor();
+        continue;
+      }
+      fails++;
+      if (fails % 4 === 0) {
+        // fallbacks: a plain turn toward the middle, a drop, then back off
+        if (this.tryFeature('turnIn')) continue;
+        if (this.tryFeature('helixDown')) continue;
+        if (fails > 10) {
+          this.undo();
+          fails = 0;
+        }
+      }
+    }
+    // spend extra height or get down to the finish
+    this.descend(yFinish);
+    this.placeFinish();
+    return this.assemble();
+  }
+
+  chooseFeature(h, last, specials) {
+    const rng = this.rng;
+    const c = (k) => this.counts[k] || 0;
+    const v = this.v;
+    const far = this.distFromCentre() > this.size.Rmax * 0.62;
+    const f = this.feat;
+    const w = {
+      run: 14,
+      turn: far ? 30 : 16,
+      sbend: 8,
+      helix: h > 14 ? 10 - c('helix') * 3 : 0,
+      dive: v < 11 && h > 12 ? 9 : 0,
+      rollers: v > 6 ? 6 - c('rollers') * 3 : 0,
+      loop: f.loop && h > 18 && c('loop') < 1 ? 9 : 0,
+      jump: f.jump && h > 14 && c('jump') < 2 ? 8 - c('jump') * 3 : 0,
+      funnel: f.funnel && h > 12 && c('funnel') < 2 ? 10 - c('funnel') * 4 : 0,
+      plinko: f.plinko && h > 15 && c('plinko') < 1 ? 9 : 0,
+      drop: f.drop && h > 13 && c('drop') < 2 ? 6 - c('drop') * 2 : 0,
+      bumpers: f.bumpers && c('bumpers') < 2 ? 6 - c('bumpers') * 3 : 0,
+      paddles: f.paddles && c('paddles') < 2 ? 5 - c('paddles') * 2 : 0,
+      boost: f.boost && v < 9 && c('boost') < 2 ? 4 : 0,
+      tumbler: f.tumbler && c('tumbler') < 1 ? 3 : 0,
+      rails: f.rails && c('rails') < 2 ? 5 - c('rails') * 2 : 0,
+    };
+    if (v > 13) {
+      w.dive = 0;
+      w.boost = 0;
+      w.funnel *= 1.8;
+      w.plinko *= 1.8;
+      w.turn += 6;
+    }
+    // no two specials back to back, and early specials are welcome
+    if (SPECIAL.has(last)) for (const k of SPECIAL) w[k] = 0;
+    if (last === 'run') w.run *= 0.4;
+    if (last === 'turn') w.turn *= 0.5;
+    if (specials < this.size.minFeatures) for (const k of SPECIAL) w[k] *= 1.6;
+    return rng.weighted(w);
+  }
+
+  tryFeature(type) {
+    const fn = this['f_' + type];
+    if (!fn) throw new Error('no feature ' + type);
+    return fn.call(this);
+  }
+
+  // ======================================================================
+  // Start: a wide tray the marbles line up on, with a gate, narrowing into
+  // the first channel.
+  placeStart() {
+    const N = this.racers;
+    const cols = Math.min(8, Math.max(3, Math.ceil(N / 3)));
+    const rows = Math.ceil(N / cols);
+    const Wt = cols * 1.38 + 0.5;
+    const La = rows * 1.45 + 1.7;
+    const step = this.begin('start');
+    const t = step.turtle;
+    const pitch = -6 * DEG;
+    t.pitch = pitch;
+    const wide = makeProfile('u', { w: Wt, h: 1.6, rf: 0.5 });
+    const std = this.profileFor('std');
+    const trayFrames = B.straight(t, La, pitch);
+    const tray = this.addChannel(step, trayFrames, wide, { kind: 'start', color: this.curColor });
+    const neck = this.addChannel(step, B.straight(t, 6, pitch), wide, { kind: 'start', profileB: makeProfile('u', { w: 2.8, h: 1.6, rf: 0.5 }), blend: (x) => x * x * (3 - 2 * x) });
+    // a calm, high-walled run while the pack sorts itself out
+    this.addChannel(step, B.straight(t, 9, -5 * DEG), makeProfile('u', { w: 2.8, h: 1.6, rf: 0.5 }), { kind: 'start' });
+    this.addChannel(step, B.straight(t, 3, -5 * DEG), makeProfile('u', { w: 2.8, h: 1.6, rf: 0.5 }), { kind: 'start', profileB: makeProfile('u', { w: 2.8, h: 1.05, rf: 0.5 }) });
+    void std;
+    // gate + backstop
+    const gf = tray.frameAtS(La - 0.7);
+    this.gate = new Gate(gf, Wt - 0.1, 1.3);
+    step.extras.push(this.gate);
+    const bf = tray.frameAtS(0.12);
+    const back = new Gate(bf, Wt - 0.1, 1.4);
+    back.kind = 'backstop';
+    step.extras.push(back);
+    // grid slots: rows behind the gate (row 0 at the front)
+    const slots = [];
+    const span = Wt - 0.7;
+    for (let r = 0; r < rows; r++) {
+      const s = La - 1.5 - r * 1.45;
+      const f = tray.frameAtS(s);
+      for (let c = 0; c < cols; c++) {
+        const lat = -span / 2 + (span * (c + 0.5)) / cols + (r % 2 ? 0.2 : -0.2);
+        slots.push({ x: f.px + f.nx * lat, y: f.py + f.ny * lat, z: f.pz + f.nz * lat, bx: f.bx, by: f.by, bz: f.bz, row: r, col: c });
+      }
+    }
+    this.slots = slots;
+    this.startTray = tray;
+    step.v1 = 3;
+    step.minY = 0;
+    this.commit(step, this.occ.place(step.spheres, 99, 99));
+    void neck;
+  }
+
+  // ---- plain features --------------------------------------------------
+  f_run() {
+    return this.attempt(() => {
+      const step = this.begin('run');
+      const kind = this.pickProfile();
+      const L = this.rng.float(6, 14);
+      this.addChannel(step, B.straight(step.turtle, L, this.cruise()), this.profileFor(kind), { material: matOf(kind) });
+      return step;
+    });
+  }
+
+  // Banked for the speed it'll be taken at; radius big enough that the bank
+  // stays sane. Turns get taller walls.
+  f_turn(dir = null) {
+    return this.attempt(() => {
+      const step = this.begin('turn');
+      const kind = this.fastKind(this.pickProfile());
+      const v = Math.max(6, this.v * 1.15);
+      const rMin = Math.max(kind === 'std' || kind === 'half' ? 5 : 6.5, (v * v) / (14 * 1.35));
+      const R = this.rng.float(rMin, Math.max(rMin + 1, 11));
+      const sign = dir ?? (this.distFromCentre() > this.size.Rmax * 0.5 ? this.inward() : this.rng.sign());
+      const ang = sign * this.rng.float(60, 190) * DEG;
+      this.addChannel(step, this.bankedTurn(step.turtle, R, ang, this.cruise(), v), this.turnProfile(kind), { material: matOf(kind), kind: 'turn' });
+      return step;
+    }, 8);
+  }
+
+  // Fast stretches get closed tubes: nothing flies out of a tube.
+  fastKind(kind) {
+    if (this.v > 8.5 && this.feat.tube && this.rng.chance(Math.min(0.9, (this.v - 8.5) / 3))) return 'tube';
+    return kind;
+  }
+
+  turnProfile(kind) {
+    if (kind === 'std') return makeProfile('u', { w: 2.8, h: 1.45, rf: 0.5 });
+    if (kind === 'half') return makeProfile('half', { w: 2.8, h: 1.5 });
+    return this.profileFor(kind);
+  }
+
+  // B.turn with the bank set from the expected speed: tan(bank) = v^2 k / g
+  bankedTurn(t, R, ang, pitch, v) {
+    const p0 = t.pitch;
+    const pm = (p0 + pitch) / 2;
+    const L = (Math.abs(ang) * R) / Math.cos(pm);
+    const edge = 0.2;
+    let area = 0;
+    for (let i = 0; i < 200; i++) area += easeW((i + 0.5) / 200, edge);
+    area /= 200;
+    const k = ang / (L * area);
+    const vb = v * 0.9;
+    return t.run(L, {
+      yawRate: (u) => k * easeW(u, edge),
+      pitchAt: p0 === pitch ? null : (u) => p0 + (pitch - p0) * smoothstep(u),
+      bankAt: (u) => {
+        const kap = Math.abs(k * easeW(u, edge)) * Math.cos(pm);
+        const b = Math.atan((vb * vb * kap) / 14);
+        return Math.sign(ang) * Math.min(1.05, Math.max(0.08 * easeW(u, edge), b));
+      },
+    });
+  }
+
+  f_turnIn() {
+    return this.f_turn(this.inward());
+  }
+
+  f_sbend() {
+    return this.attempt(() => {
+      const step = this.begin('sbend');
+      const kind = this.fastKind(this.rng.weighted({ std: 6, half: 3, tube: this.feat.tube ? 2 : 0 }));
+      const v = Math.max(6, this.v * 1.15);
+      const R = this.rng.float(Math.max(5, (v * v) / 19), Math.max(6, (v * v) / 19) + 3);
+      const a = this.rng.sign() * this.rng.float(50, 95) * DEG;
+      const p = this.cruise();
+      this.addChannel(step, this.bankedTurn(step.turtle, R, a, p, v), this.turnProfile(kind), { material: matOf(kind), kind: 'sbend' });
+      this.addChannel(step, this.bankedTurn(step.turtle, R, -a, p, v), this.turnProfile(kind), { material: matOf(kind), kind: 'sbend' });
+      return step;
+    });
+  }
+
+  f_helix() {
+    return this.attempt(() => {
+      const step = this.begin('helix');
+      const kind = this.fastKind(this.rng.weighted({ std: 5, half: 3, tube: this.feat.tube ? 3 : 0 }));
+      const R = this.rng.float(4.6, 7);
+      const minPitch = Math.atan(4.3 / (2 * Math.PI * R));
+      const pitch = -(minPitch + this.rng.float(0.5, 3) * DEG);
+      const turns = this.rng.float(1.2, 2.6);
+      const dir = this.rng.sign();
+      const ch = this.addChannel(step, B.helix(step.turtle, R, turns, pitch, dir), this.turnProfile(kind), { material: matOf(kind), kind: 'helix', feature: 'THE SPIRAL' });
+      step.labels.push('helix');
+      // centre pole (visual) - from the helix centre down to the ground
+      step.pole = helixCentre(ch, R, dir);
+      return step;
+    }, 8);
+  }
+
+  f_helixDown() {
+    return this.f_helix();
+  }
+
+  f_dive() {
+    return this.attempt(() => {
+      const step = this.begin('dive');
+      const kind = this.rng.weighted({ std: 6, half: 2, tube: this.feat.tube ? 3 : 0 });
+      const L = this.rng.float(10, 18);
+      const deep = -this.rng.float(18, 32) * DEG;
+      this.addChannel(step, B.dive(step.turtle, L, deep, this.cruise()), this.profileFor(kind), { material: matOf(kind), kind: 'dive' });
+      return step;
+    });
+  }
+
+  f_rollers() {
+    return this.attempt(() => {
+      const step = this.begin('rollers');
+      const L = this.rng.float(14, 22);
+      const waves = this.rng.int(2, 4);
+      const amp = this.rng.float(5, 8) * DEG;
+      step.turtle.pitch = this.t.pitch;
+      this.addChannel(step, B.rollers(step.turtle, L, amp, waves), this.profileFor('std'), { kind: 'rollers', feature: 'THE ROLLERS' });
+      return step;
+    });
+  }
+
+  // Metal rails: a V groove centres every marble first (an off-centre marble
+  // would meet the guard rails side-on), then a straight or gently curving
+  // rail run, then back into a high-walled channel.
+  f_rails() {
+    return this.attempt(() => {
+      const step = this.begin('rails');
+      const t = step.turtle;
+      const p = this.cruise();
+      this.addChannel(step, B.straight(t, 4, p), makeProfile('v', { w: 2.8, h: 1.3, d: 0.75 }), { kind: 'rails' });
+      const rails = this.profileFor('rails');
+      if (this.rng.chance(0.5)) {
+        this.addChannel(step, B.straight(t, this.rng.float(10, 16), p), rails, { kind: 'rails', material: 'metal', feature: 'THE RAILS' });
+      } else {
+        const v = Math.max(6, this.v * 1.15);
+        const R = Math.max(7, (v * v) / 16);
+        this.addChannel(step, this.bankedTurn(t, R, this.rng.sign() * this.rng.float(50, 110) * DEG, p, v), rails, { kind: 'rails', material: 'metal', feature: 'THE RAILS' });
+      }
+      this.addChannel(step, B.straight(t, 4, p), makeProfile('u', { w: 2.8, h: 1.5, rf: 0.5 }), { kind: 'rails', profileB: makeProfile('u', { w: 2.8, h: 1.05, rf: 0.5 }) });
+      return step;
+    });
+  }
+
+  f_boost() {
+    return this.attempt(() => {
+      const step = this.begin('boost');
+      const L = this.rng.float(10, 15);
+      const sp = this.rng.float(9, 12);
+      this.addChannel(step, B.straight(step.turtle, L, this.cruise()), this.profileFor('std'), { kind: 'boost', boost: sp, boostRange: [0.15, 0.85], feature: 'BOOST STRIP' });
+      step.v1 = Math.max(step.v1, sp * 0.9);
+      return step;
+    });
+  }
+
+  f_tumbler() {
+    return this.attempt(() => {
+      const step = this.begin('tumbler');
+      const tube = makeProfile('tube', { w: 2.4 });
+      const L = this.rng.float(7, 10);
+      // straight, so the spinning tube can turn about its own axis
+      this.addChannel(step, B.straight(step.turtle, 2, this.t.pitch), this.profileFor('std'), {});
+      this.addChannel(step, B.straight(step.turtle, L, -5 * DEG), tube, { kind: 'tumbler', spin: this.rng.sign() * this.rng.float(3, 4.5), material: 'glass', feature: 'THE TUMBLER' });
+      this.addChannel(step, B.straight(step.turtle, 2, -5 * DEG), this.profileFor('std'), {});
+      return step;
+    });
+  }
+
+  f_paddles() {
+    return this.attempt(() => {
+      const step = this.begin('paddles');
+      const L = this.rng.float(11, 15);
+      const ch = this.addChannel(step, B.straight(step.turtle, L, -this.rng.float(5.5, 7.5) * DEG), makeProfile('u', { w: 2.8, h: 1.7, rf: 0.5 }), { kind: 'paddles', feature: 'WINDMILLS' });
+      const n = this.rng.chance(0.6) ? 2 : 1;
+      for (let k = 0; k < n; k++) {
+        const s = (L * (k + 1)) / (n + 1);
+        const f = ch.frameAtS(s);
+        step.extras.push(new PaddleWheel(f, 2.65, { omega: this.rng.float(1.6, 2.8), phase: this.rng.float(0, 6.28), n: 4 }));
+      }
+      step.v1 *= 0.85;
+      return step;
+    });
+  }
+
+  f_bumpers() {
+    return this.attempt(() => {
+      const step = this.begin('bumpers');
+      const p = -this.rng.float(6.5, 8.5) * DEG; // bumpers eat speed: keep it steep
+      const Ww = 6.2;
+      const wide = makeProfile('u', { w: Ww, h: 1.7, rf: 0.5 });
+      const std = makeProfile('u', { w: 2.8, h: 1.05, rf: 0.5 });
+      const sm = (x) => x * x * (3 - 2 * x);
+      this.addChannel(step, B.straight(step.turtle, 4, p), std, { profileB: wide, blend: sm, kind: 'bumpers', occ: { r: Ww / 2 + 0.6 } });
+      const L = this.rng.float(10, 14);
+      const mid = this.addChannel(step, B.straight(step.turtle, L, p), wide, { kind: 'bumpers', feature: 'PINBALL ALLEY', occ: { r: Ww / 2 + 0.6 } });
+      this.addChannel(step, B.straight(step.turtle, 4, p), wide, { profileB: std, blend: sm, kind: 'bumpers', occ: { r: Ww / 2 + 0.6 } });
+      // staggered posts; every gap is either marble-sized or closed
+      const posts = [];
+      const rows = Math.floor(L / 3.2);
+      for (let r = 0; r < rows; r++) {
+        const s = 2 + r * 3.2;
+        const f = mid.frameAtS(s);
+        const lats = r % 2 ? [-1.3, 1.3] : [0];
+        for (const lat of lats) {
+          posts.push({ x: f.px + f.nx * lat, y: f.py + f.ny * lat, z: f.pz + f.nz * lat, ax: f.bx, ay: f.by, az: f.bz, h: 1.1, r: 0.32 });
+        }
+      }
+      step.extras.push(new Posts(posts, 3.0, { feature: 'PINBALL ALLEY' }));
+      step.v1 *= 0.8;
+      return step;
+    });
+  }
+
+  // ---- loop: dive for speed, level out, loop, run out ------------------
+  f_loop() {
+    return this.attempt(() => {
+      const step = this.begin('loop');
+      const R = this.rng.float(2.7, 3.3);
+      const tube = this.profileFor('tube');
+      // A dive that makes the loop even from a slow entry: the slowest test
+      // marbles (hollow, bricks) need ~2.3 R of drop; build 3.1 R.
+      const L = this.rng.float(24, 32);
+      const t = step.turtle;
+      let deep = -26 * DEG;
+      let fr = null;
+      for (let k = 0; k < 8; k++) {
+        const probe = t.clone();
+        fr = B.dive(probe, L, deep, 0);
+        const drop = fr[0].p[1] - fr[fr.length - 1].p[1];
+        if (drop >= 3.1 * R) break;
+        deep -= 3 * DEG;
+        fr = null;
+      }
+      if (!fr) return null;
+      this.addChannel(step, B.dive(t, L, deep, 0), tube, { material: 'glass', kind: 'loop', needsSpeed: true });
+      const side = 3.4 * this.rng.sign();
+      this.addChannel(step, B.loop(t, R, side), tube, { material: 'glass', kind: 'loop', feature: 'LOOP-THE-LOOP', needsSpeed: true, occ: { r: 1.6, air: false } });
+      step.joint = 22; // the loop's exit passes beside its own entry
+      this.addChannel(step, B.straight(t, 5, this.cruise()), tube, { material: 'glass', kind: 'loop' });
+      return step;
+    }, 4);
+  }
+
+  // ---- jump: kicker, flight, flared catcher ----------------------------
+  f_jump() {
+    return this.attempt(() => {
+      const step = this.begin('jump');
+      const t = step.turtle;
+      const std = this.profileFor('std');
+      // build speed if needed
+      if (this.v < 9) this.addChannel(step, B.dive(t, this.rng.float(10, 14), -this.rng.float(20, 28) * DEG, -6 * DEG), std, { kind: 'jump' });
+      const lift = this.rng.float(10, 18) * DEG;
+      const kick = this.addChannel(step, B.kicker(t, 3.2, lift), makeProfile('u', { w: 2.8, h: 1.05, rf: 0.5 }), { kind: 'jump', feature: 'BIG AIR', needsSpeed: true });
+      const v = step.v1;
+      // landing for the speed range of the field
+      const a = t.frame();
+      const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+      const drop = this.rng.float(2.2, 3.4);
+      const g = 14;
+      const land = (sp) => {
+        const vx = sp * Math.cos(lift), vy = sp * Math.sin(lift);
+        const tt = (vy + Math.sqrt(vy * vy + 2 * g * drop)) / g;
+        return vx * tt;
+      };
+      const xNear = land(v * 0.72);
+      const xFar = land(v * 1.2);
+      // the catcher reaches back under the lip: slow marbles just drop in
+      const start = 0.35;
+      void xNear;
+      const catchLen = xFar - start + 5;
+      // catcher: wide, deep, gently down, flaring back to standard
+      const ct = new Turtle(a.p[0] + hx * start, a.p[1] - drop, a.p[2] + hz * start, t.yaw, -7 * DEG);
+      const wide = makeProfile('u', { w: 4.4, h: 1.6, rf: 0.6 });
+      const sm = (x) => x * x * (3 - 2 * x);
+      const gapStart = [a.p[0], a.p[1], a.p[2]];
+      const gap = new Gap(gapStart, [ct.x, ct.y, ct.z], { kind: 'jump', feature: 'BIG AIR' });
+      step.route.push(gap);
+      step.g1 += gap.len;
+      const c1 = new Channel(B.straight(ct, catchLen, -7 * DEG), wide, { kind: 'jump', color: this.curColor });
+      step.route.push(c1);
+      this.channelSpheres(c1, step.g1, step.spheres, { r: 2.8 });
+      step.g1 += c1.len;
+      const c2 = new Channel(B.straight(ct, 5, -6 * DEG), wide, { profileB: makeProfile('u', { w: 2.8, h: 1.05, rf: 0.5 }), blend: sm, kind: 'jump', color: this.curColor });
+      step.route.push(c2);
+      this.channelSpheres(c2, step.g1, step.spheres, {});
+      step.g1 += c2.len;
+      // flight space must be clear too
+      for (let x = 0; x < start; x += 1) {
+        const y = a.p[1] + Math.tan(lift) * x * 0.5;
+        step.spheres.push(a.p[0] + hx * x, y, a.p[2] + hz * x, 1.6, step.g1 - c1.len - c2.len - 0.1);
+      }
+      step.turtle = ct;
+      step.v1 = Math.max(5, Math.sqrt(v * v + 14 * drop) * 0.85);
+      step.joint = 14;
+      void kick;
+      return step;
+    }, 5);
+  }
+
+  // ---- funnel: chute over the rim, spiral, pipe, elbow out --------------
+  // The chute crosses the (tall) rim, dips inside it, and points a little
+  // inward of the tangent, so even fast marbles drop well below the rim
+  // before they could reach the far side; a curled lip catches bouncers.
+  f_funnel() {
+    return this.attempt(() => {
+      const step = this.begin('funnel');
+      const t = step.turtle;
+      const rng = this.rng;
+      const R = rng.float(5.4, 7);
+      const depth = rng.float(2.8, 3.6);
+      const hole = 1.25;
+      const K = depth / (1 / hole - 1 / R);
+      const yAt = (rho) => K * (1 / hole - 1 / rho); // bowl height above the lip
+      this.addChannel(step, B.straight(t, 3, -4 * DEG), this.profileFor('std'), { kind: 'funnel' });
+      const chute = this.addChannel(step, B.dive(t, 4.5, -26 * DEG, -14 * DEG, 0.5, 0.3), this.profileFor('std'), { kind: 'funnel' });
+      const e = t.frame();
+      const side = rng.sign(); // centre to the left (+1) or right (-1)
+      const alpha = rng.float(18, 28) * DEG; // how far inward of the tangent
+      const nx = e.n[0], nz = e.n[2];
+      const nl = Math.hypot(nx, nz) || 1;
+      const px = (-side * nx) / nl, pz = (-side * nz) / nl; // toward the centre side
+      const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+      const rhoE = R - 1.8;
+      const cx = e.p[0] + rhoE * (hx * Math.sin(alpha) + px * Math.cos(alpha));
+      const cz = e.p[2] + rhoE * (hz * Math.sin(alpha) + pz * Math.cos(alpha));
+      // the chute ends 0.6 above the bowl
+      const cy = e.p[1] - 0.6 - yAt(rhoE);
+      // rim height: the chute floor where it crosses the rim, less clearance
+      let yCross = null;
+      for (const ch of step.route) {
+        const P = ch.path;
+        for (let i = 0; i < P.n; i++) {
+          const rr = Math.hypot(P.cx[i] - cx, P.cz[i] - cz);
+          if (rr <= R + 0.35) { yCross = P.cy[i]; break; }
+        }
+        if (yCross !== null) break;
+      }
+      if (yCross === null) return null;
+      const rimH = yCross - 0.45 - (cy + depth);
+      if (rimH < 2.0) return null;
+      const fun = new Revolution(cx, cy, cz, { kind: 'funnel', R, depth, rimH: Math.min(rimH, 3.6), hole, pipe: 1.0, turns: 1.5, lip: 0.7 }, { color: this.nextColor(), feature: 'THE FUNNEL', glassRim: true });
+      step.route.push(fun);
+      step.g1 += fun.len;
+      this.cylinderSpheres(cx, cz, R + 0.7, cy - 1.0, cy + depth + rimH + 0.6, step.g1 - fun.len * 0.5, step.spheres);
+      // elbow out of the pipe: straight down, curving out to a free heading
+      const yaw = rng.float(0, Math.PI * 2);
+      const tubeW = 2.6;
+      const startY = cy - 1.0;
+      const ehx = Math.sin(yaw), ehz = Math.cos(yaw);
+      // at pitch -90 the floor normal points along the heading; put the
+      // tube's centre on the pipe axis
+      const et = new Turtle(cx - ehx * (tubeW / 2 + 0.07), startY, cz - ehz * (tubeW / 2 + 0.07), yaw, -89.5 * DEG);
+      const elbow = new Channel(B.straight(et, 9, -6 * DEG), makeProfile('tube', { w: tubeW }), { kind: 'funnel', material: 'glass', color: this.curColor });
+      step.route.push(elbow);
+      this.channelSpheres(elbow, step.g1, step.spheres, { air: false });
+      step.g1 += elbow.len;
+      step.turtle = et;
+      step.v1 = 5.5;
+      step.joint = fun.len + 14;
+      void chute;
+      return step;
+    }, 10);
+  }
+
+  // ---- drop: off the end of a chute into a tall glass silo below ----------
+  // The silo's wall comes up to just under the chute, so a marble leaving
+  // the chute is already inside it however fast it's going.
+  f_drop() {
+    return this.attempt(() => {
+      const step = this.begin('drop');
+      const t = step.turtle;
+      const rng = this.rng;
+      this.addChannel(step, B.straight(t, 3.5, -2 * DEG), this.profileFor('std'), { kind: 'drop', feature: 'THE DROP' });
+      const e = t.frame();
+      const R = 4.8;
+      const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+      const cx = e.p[0] + hx * (R - 1.7), cz = e.p[2] + hz * (R - 1.7);
+      const depth = 1.8;
+      const H = rng.float(4.5, 7.5); // chute floor down to the silo bowl's rim base
+      const cy = e.p[1] - H - depth;
+      const rimH = H - 0.5;
+      const cat = new Revolution(cx, cy, cz, { kind: 'catcher', R, depth, rimH, hole: 1.25, pipe: 1.0, turns: 0.6 }, { color: this.nextColor(), crrMul: 3, glassRim: true });
+      // a tall glass backboard on the far side, above the rim
+      const rimTop = cy + depth + rimH;
+      const bf = { px: cx + hx * (R - 0.05), py: rimTop - 0.6, pz: cz + hz * (R - 0.05), tx: -hx, ty: 0, tz: -hz, nx: -Math.cos(t.yaw), ny: 0, nz: Math.sin(t.yaw), bx: 0, by: 1, bz: 0, s: 0 };
+      const board = new Gate(bf, R * 1.5, 3.2);
+      board.kind = 'backboard';
+      step.extras.push(board);
+      const gap = new Gap(e.p.slice(), [cx, cy + depth, cz], { kind: 'drop', feature: 'THE DROP', below: H + 6, radius: R + 1 });
+      step.route.push(gap);
+      step.g1 += gap.len;
+      step.route.push(cat);
+      step.g1 += cat.len;
+      this.cylinderSpheres(cx, cz, R + 0.6, cy - 1, cy + depth + rimH + 0.3, step.g1 - cat.len, step.spheres);
+      const yaw = t.yaw + rng.float(-1.4, 1.4);
+      const ehx = Math.sin(yaw), ehz = Math.cos(yaw);
+      const et = new Turtle(cx - ehx * 1.37, cy - 1.0, cz - ehz * 1.37, yaw, -89.5 * DEG);
+      const elbow = new Channel(B.straight(et, 9, -6 * DEG), makeProfile('tube', { w: 2.6 }), { kind: 'drop', material: 'glass', color: this.curColor });
+      step.route.push(elbow);
+      this.channelSpheres(elbow, step.g1, step.spheres, { air: false });
+      step.g1 += elbow.len;
+      step.turtle = et;
+      step.v1 = 5.5;
+      step.joint = 18;
+      return step;
+    }, 8);
+  }
+
+  // ---- plinko: slide onto a pegged board under glass, collect at the bottom
+  f_plinko() {
+    return this.attempt(() => {
+      const step = this.begin('plinko');
+      const t = step.turtle;
+      const rng = this.rng;
+      const ang = rng.float(30, 38) * DEG;
+      this.addChannel(step, B.straight(t, 2, -3 * DEG), this.profileFor('std'), { kind: 'plinko' });
+      // dip toward the board's slope so the hand-over isn't a launch ramp
+      this.addChannel(step, B.dive(t, 4.5, -ang * 0.6, -ang * 0.6, 0.7, 0.01), this.profileFor('std'), { kind: 'plinko' });
+      const e = t.frame();
+      const W = rng.float(7, 8.6);
+      const len = rng.float(10, 13);
+      const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+      const D = [hx * Math.cos(ang), -Math.sin(ang), hz * Math.cos(ang)];
+      const L = [-Math.cos(t.yaw), 0, Math.sin(t.yaw)];
+      // Nn = L x D (up and forward)
+      const Nn = [L[1] * D[2] - L[2] * D[1], L[2] * D[0] - L[0] * D[2], L[0] * D[1] - L[1] * D[0]];
+      const O = [e.p[0], e.p[1], e.p[2]];
+      const pk = new Plinko(O, D, L, Nn, { W, len, color: this.nextColor(), coverFrom: 0.2 });
+      step.route.push(pk);
+      step.g1 += pk.len;
+      // occupancy: sample the board volume
+      for (let d = 1; d <= len; d += 1.0)
+        for (let l = -W / 2; l <= W / 2; l += 1.2) {
+          const q = pk._world(d, l, 0.7);
+          step.spheres.push(q[0], q[1], q[2], 1.1, step.g1 - pk.len + d);
+          const q2 = pk._world(d, l, 2.0);
+          step.spheres.push(q2[0], q2[1], q2[2], 0.9, step.g1 - pk.len + d);
+        }
+      // exit channel from the bottom centre, at the board's slope, easing out
+      const ex = pk._world(len, 0, 0);
+      const et = new Turtle(ex[0], ex[1], ex[2], t.yaw, -ang);
+      const out = new Channel(B.straight(et, 7, -6 * DEG), makeProfile('u', { w: 2.8, h: 1.5, rf: 0.5 }), { kind: 'plinko', color: this.curColor });
+      step.route.push(out);
+      this.channelSpheres(out, step.g1, step.spheres, {});
+      step.g1 += out.len;
+      step.turtle = et;
+      step.v1 = 6;
+      step.joint = 8;
+      return step;
+    }, 8);
+  }
+
+  // ======================================================================
+  // Get down to the finish height with helixes / dives / runs.
+  descend(yFinish) {
+    let guard = 0;
+    while (this.t.y > yFinish + 7 && guard++ < 40) {
+      const h = this.t.y - yFinish;
+      if (h > 12 && this.tryFeature('helix')) continue;
+      if (this.tryFeature('dive')) continue;
+      if (this.tryFeature('turnIn')) continue;
+      if (this.tryFeature('run')) continue;
+      if (!this.undo()) break;
+    }
+  }
+
+  placeFinish() {
+    for (let tries = 0; tries < 30; tries++) {
+      const ok = this.attempt(() => {
+        const step = this.begin('finish');
+        const t = step.turtle;
+        const L = 16;
+        const ch = this.addChannel(step, B.straight(t, L, -3 * DEG), this.profileFor('std'), { kind: 'finish', feature: 'FINISH' });
+        step.finishLocal = 8;
+        step.finishPiece = ch;
+        const e = t.frame();
+        const N = this.racers;
+        const R = 4.4 + N * 0.07;
+        const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+        const cx = e.p[0] + hx * R * 0.72, cz = e.p[2] + hz * R * 0.72;
+        const depth = 0.9, rimH = 0.9;
+        const cy = e.p[1] - 0.35 - depth - rimH;
+        const bowl = new Revolution(cx, cy, cz, { kind: 'bowl', R, depth, rimH }, { color: this.nextColor(), crrMul: 14 });
+        step.route.push(bowl);
+        step.g1 += bowl.len;
+        this.cylinderSpheres(cx, cz, R + 0.5, cy, cy + depth + rimH + 0.5, step.g1, step.spheres);
+        step.bowl = bowl;
+        step.minY = 0;
+        step.joint = 30;
+        return step;
+      }, 3);
+      if (ok) return;
+      // no room: turn and try again, or back off
+      if (!this.tryFeature('turnIn')) this.undo();
+    }
+    throw new Error('could not place the finish');
+  }
+
+  // ======================================================================
+  assemble() {
+    const track = new Track(this.world);
+    track.seed = this.seed;
+    track.name = trackName(this.seed);
+    let gate = null;
+    for (const step of this.steps) {
+      for (const p of step.route) track.addRoute(p);
+      for (const x of step.extras) {
+        track.addExtra(x);
+        if (x.type === 'gate' && x.kind === 'gate') gate = x;
+      }
+      if (step.finishPiece) {
+        track.finishS = step.finishPiece.s0 + step.finishLocal;
+        track.finishFrame = step.finishPiece.frameAtS(step.finishLocal);
+        track.finishPiece = step.finishPiece;
+      }
+      if (step.bowl) track.bowl = step.bowl;
+      if (step.pole) track.supports.push({ type: 'pole', ...step.pole });
+    }
+    track.gate = gate;
+    track.slots = this.slots;
+    track.startTray = this.startTray;
+    track.log = this.log;
+    // features for the broadcast
+    for (const p of track.route) {
+      if (p.feature) track.features.push({ label: p.feature, s0: p.s0, s1: p.s0 + p.len, piece: p });
+    }
+    track.finalize();
+    return track;
+  }
+}
+
+function easeW(u, edge) {
+  if (u < edge) return smoothstep(u / edge);
+  if (u > 1 - edge) return smoothstep((1 - u) / edge);
+  return 1;
+}
+function smoothstep(x) {
+  x = Math.max(0, Math.min(1, x));
+  return x * x * (3 - 2 * x);
+}
+
+const SPECIAL = new Set(['loop', 'jump', 'funnel', 'plinko', 'drop', 'bumpers', 'paddles', 'tumbler', 'boost']);
+
+function matOf(kind) {
+  return kind === 'tube' ? 'glass' : kind === 'rails' ? 'metal' : 'plastic';
+}
+
+// centre and vertical extent of a helix (for its pole)
+function helixCentre(ch, R, dir) {
+  const P = ch.path;
+  const i = Math.floor(P.n / 2);
+  // centre is R to the inside (left for dir>0) of the mid sample, horizontally
+  const nx = P.nx[i], nz = P.nz[i];
+  const l = Math.hypot(nx, nz) || 1;
+  const x = P.cx[i] - (dir * nx * R) / l;
+  const z = P.cz[i] - (dir * nz * R) / l;
+  return { x, z, y0: 0, y1: P.max[1] + 2, r: 0.35 };
+}
+
+export { turtleFrame };
