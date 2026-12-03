@@ -69,6 +69,13 @@ export const SKIES = {
     sun: 0xfff0f6, sunDir: [0.45, 0.5, 0.35], sunI: 2.7,
     hemiSky: 0xffe0f2, hemiGround: 0xd986b0, hemiI: 1.2, fog: 0xffdcef, clouds: 1, hills: 0xff8fc4,
   },
+  // the menus' workshop (render/workshop.js): its "sun" is the warm desk
+  // lamp, up front to the left
+  workshop: {
+    zenith: 0x14110e, horizon: 0x2a221b, ground: 0x3a2416, groundFar: 0x2a1c12,
+    sun: 0xffd5a6, sunDir: [-0.44, 0.8, 0.4], sunI: 3.3,
+    hemiSky: 0x5a4a3a, hemiGround: 0x1a120c, hemiI: 0.4, fog: 0x0f0c0a, clouds: 0, hills: 0x1d1611,
+  },
   desert: {
     zenith: 0x3d86d8, horizon: 0xffe3b5, ground: 0xe6b77a, groundFar: 0xf0c995,
     sun: 0xfff0d2, sunDir: [-0.5, 0.62, 0.4], sunI: 2.9,

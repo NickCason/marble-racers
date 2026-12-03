@@ -1,10 +1,12 @@
-// The menu studio: a felt playground with a chalk ring (the old marbles
-// game), lit for showing marbles off. Modes:
-//   ring     marbles rolling round a shallow felt bowl, a shooter knocking
-//            into them now and then (title screen)
-//   lineup   marbles on toy pedestals in a row; tap one to pick it
-//   single   one marble on a pedestal, big, drag to spin it
-//   podium   1st / 2nd / 3rd pedestals, marbles dropped on, confetti
+// The menu studio: the marblecrafter's desk (render/workshop.js) - a walnut
+// workbench under a warm lamp, the workshop melted out of focus behind -
+// lit for showing marbles off. Modes:
+//   ring     marbles rolling round a turned walnut platter, a flick sending
+//            one across it now and then (title screen)
+//   lineup   marbles on turned stands in a row; tap one to pick it
+//   single   one marble on a stand, big, drag to spin it
+//   podium   1st / 2nd / 3rd stands (gold, silver, copper), marbles dropped
+//            on, confetti
 
 import * as THREE from 'three';
 import { Environment } from '../render/env.js';
@@ -14,80 +16,21 @@ import { Revolution } from '../track/pieces.js';
 import { ballProps } from '../marbles/physics.js';
 import { PALETTE } from '../render/trackView.js';
 import { GlassPass } from '../render/glassPass.js';
-import { withCaustics, updateCaustics } from '../render/caustics.js';
+import { updateCaustics } from '../render/caustics.js';
 import { Post } from '../render/post.js';
-
-function feltTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 1024;
-  const x = c.getContext('2d');
-  const g = x.createRadialGradient(512, 512, 60, 512, 512, 560);
-  g.addColorStop(0, '#1d9e62');
-  g.addColorStop(1, '#0f6e45');
-  x.fillStyle = g;
-  x.fillRect(0, 0, 1024, 1024);
-  // felt speckle
-  const img = x.getImageData(0, 0, 1024, 1024);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const n = (Math.random() - 0.5) * 16;
-    img.data[i] += n;
-    img.data[i + 1] += n;
-    img.data[i + 2] += n;
-  }
-  x.putImageData(img, 0, 0);
-  // chalk ring
-  x.lineCap = 'round';
-  for (let pass = 0; pass < 7; pass++) {
-    x.strokeStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.12})`;
-    x.lineWidth = 9 + Math.random() * 8;
-    x.beginPath();
-    const r = 330 + Math.random() * 6;
-    for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.05) {
-      const rr = r + Math.sin(a * 7 + pass) * 2 + (Math.random() - 0.5) * 3;
-      const px = 512 + Math.cos(a) * rr, py = 512 + Math.sin(a) * rr;
-      if (a === 0) x.moveTo(px, py);
-      else x.lineTo(px, py);
-    }
-    x.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-const pedestalGeo = () => {
-  // a toy pedestal: rounded drum
-  const pts = [];
-  pts.push(new THREE.Vector2(0, 0));
-  pts.push(new THREE.Vector2(0.52, 0));
-  pts.push(new THREE.Vector2(0.56, 0.04));
-  pts.push(new THREE.Vector2(0.56, 0.92));
-  pts.push(new THREE.Vector2(0.5, 1.0));
-  pts.push(new THREE.Vector2(0.3, 1.0));
-  pts.push(new THREE.Vector2(0.27, 0.97)); // a cup for the marble to sit in
-  pts.push(new THREE.Vector2(0, 0.95));
-  return new THREE.LatheGeometry(pts, 40);
-};
+import { Workshop, BOWL } from '../render/workshop.js';
 
 export class Studio {
   constructor(app) {
     this.app = app;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
-    this.env = new Environment(app.renderer, this.scene, 'day');
-    this.env.buildEnvMap(null, 0x2f8f62, true);
+    this.env = new Environment(app.renderer, this.scene, 'workshop');
+    this.shop = new Workshop(this.scene, this.env);
+    this.base = this.shop.matTop; // stands stand on the leather mat
     this.glass = new GlassPass(app.renderer, 0.5);
     GlassPass.prepCamera(this.camera);
     GlassPass.prepSun(this.env.sun);
-    this.env.ground.visible = false;
-    this.scene.fog = new THREE.Fog(0xcfe6ff, 60, 160);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 96), withCaustics(new THREE.MeshStandardMaterial({ map: feltTexture(), roughness: 0.95 })));
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    floor.scale.setScalar(1);
-    this.floor = floor;
-    this.scene.add(floor);
     this.group = new THREE.Group();
     this.scene.add(this.group);
     this.views = [];
@@ -103,7 +46,6 @@ export class Studio {
     this.drag = null;
     this.confetti = null;
     this.raycaster = new THREE.Raycaster();
-    this.pedGeo = pedestalGeo();
     this._bindPointer();
     this.env.follow(new THREE.Vector3(0, 0, 0), 14);
   }
@@ -127,18 +69,18 @@ export class Studio {
     }
     this.views = [];
     this.pedestals = [];
+    this.shop.showBowl(false);
     this.world = null;
     this.balls = null;
     this.selected = -1;
     this._frame = null;
   }
 
-  _pedestal(x, z, h, color, scale = 1) {
-    const m = new THREE.Mesh(this.pedGeo, withCaustics(new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, clearcoat: 0.7 })));
-    m.scale.set(scale, h, scale);
-    m.position.set(x, 0, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
+  // a turned walnut stand on the mat; band: its painted ring's colour (or
+  // none), ring: the metal lining its cup
+  _pedestal(x, z, h, band, scale = 1, ring = 'brass') {
+    const m = this.shop.stand(h, scale, ring, band);
+    m.position.set(x, this.base, z);
     this.group.add(m);
     this.pedestals.push(m);
     return m;
@@ -149,7 +91,8 @@ export class Studio {
     this.clear();
     this.mode = 'ring';
     const w = new World();
-    const bowl = new Revolution(0, -0.02, 0, { kind: 'bowl', R: 6.6, depth: 0.7, rimH: 0.5 }, { crrMul: 1.2 });
+    this.shop.showBowl(true);
+    const bowl = new Revolution(0, BOWL.y, 0, { kind: 'bowl', R: BOWL.R, depth: BOWL.D, rimH: 0.5 }, { crrMul: 1.2 });
     w.addPiece(bowl);
     w.buildGrid();
     this.world = w;
@@ -158,12 +101,13 @@ export class Studio {
       const b = w.addBall(new Ball(i + 1, ballProps(def)));
       const a = (i / defs.length) * Math.PI * 2;
       const rr = 1.5 + (i % 3) * 1.2;
-      b.setPos(Math.cos(a) * rr, 1 + i * 0.15, Math.sin(a) * rr);
+      b.setPos(Math.cos(a) * rr, BOWL.y + 1 + i * 0.15, Math.sin(a) * rr);
       b.vx = -Math.sin(a) * 2.5;
       b.vz = Math.cos(a) * 2.5;
       this.balls.push(b);
       const v = new MarbleView(def, this.env);
       v.setRadius(b.r);
+      v.floorY = BOWL.y + 0.2;
       this.group.add(v.object);
       this.views.push(v);
     });
@@ -189,9 +133,9 @@ export class Studio {
       this._pedestal(x, 0, 0.62, PALETTE[(i * 3 + 1) % PALETTE.length], 0.95);
       const v = new MarbleView(def, this.env);
       v.setRadius(0.5);
-      v.object.position.set(x, 0.62 + 0.48, 0);
+      v.object.position.set(x, this.base + 0.62 + 0.48, 0);
       v.baseY = v.object.position.y;
-      v.floorY = 0.62 * 0.97;
+      v.floorY = this.base + 0.62 * 0.97;
       v.floorR = 0.5 * 0.95;
       this.group.add(v.object);
       this.views.push(v);
@@ -215,8 +159,8 @@ export class Studio {
       }
       const width = n * gap + 0.6;
       const d = Math.max(5.2, width / 2 / Math.tan(hfov / 2) + 1.2);
-      this.camWantPos.set(0, 1.5 + d * 0.3, d);
-      this.camWantLook.set(0, 0.55 + d * 0.02, 0);
+      this.camWantPos.set(0, 1.5 + d * 0.17, d);
+      this.camWantLook.set(0, 0.75 + d * 0.02, 0);
     };
     this._frame();
   }
@@ -233,9 +177,9 @@ export class Studio {
     this._pedestal(0, 0, 0.7, opts.color ?? PALETTE[4], 1.1);
     const v = new MarbleView(def, this.env);
     v.setRadius(0.75);
-    v.object.position.set(0, 0.7 + 0.72, 0);
+    v.object.position.set(0, this.base + 0.7 + 0.72, 0);
     v.baseY = v.object.position.y;
-    v.floorY = 0.7 * 0.97;
+    v.floorY = this.base + 0.7 * 0.97;
     v.floorR = 0.5 * 1.1;
     this.group.add(v.object);
     this.views.push(v);
@@ -287,18 +231,18 @@ export class Studio {
     this.clear();
     this.mode = 'podium';
     const spots = [
-      { x: 0, h: 1.5, c: 0xffc928 },
-      { x: -1.75, h: 1.0, c: 0xd9e2f2 },
-      { x: 1.75, h: 0.7, c: 0xe39a5b },
+      { x: 0, h: 1.5, ring: 'gold' },
+      { x: -1.75, h: 1.0, ring: 'nickel' },
+      { x: 1.75, h: 0.7, ring: 'copper' },
     ];
     defs.slice(0, 3).forEach((def, i) => {
       const s = spots[i];
-      this._pedestal(s.x, 0, s.h, s.c, 1.25);
+      this._pedestal(s.x, 0, s.h, null, 1.25, s.ring);
       const v = new MarbleView(def, this.env);
       v.setRadius(0.62);
-      v.object.position.set(s.x, s.h + 0.6 + 3 + i * 1.2, 0);
-      v.baseY = s.h + 0.6;
-      v.floorY = s.h * 0.97;
+      v.object.position.set(s.x, this.base + s.h + 0.6 + 3 + i * 1.2, 0);
+      v.baseY = this.base + s.h + 0.6;
+      v.floorY = this.base + s.h * 0.97;
       v.floorR = 0.5 * 1.25;
       v.fall = 0;
       this.group.add(v.object);
@@ -447,7 +391,7 @@ export class Studio {
         cf.parts.forEach((p, i) => {
           p.y += p.vy * dt;
           p.x += Math.sin(t * p.sp + p.ph) * dt * 0.6;
-          if (p.y < 0.02) p.y = 0.02;
+          if (p.y < this.base + 0.02) p.y = this.base + 0.02;
           e.set(p.rx + t * p.sp, p.ry + t * p.sp * 0.7, 0);
           q.setFromEuler(e);
           m.compose(_v.set(p.x, p.y, p.z), q, _one);
@@ -464,6 +408,7 @@ export class Studio {
     this.camLook.lerp(this.camWantLook, k);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    this.shop.focus(this.camPos.distanceTo(this.camLook));
   }
 
   // glass marbles gather the light onto the felt and pedestals (caustics.js)
@@ -484,9 +429,9 @@ export class Studio {
       // the light lands on the pedestal top if it is wide enough there,
       // otherwise it carries on down to the felt
       const ly = Math.max(0.2, L.y);
-      let fy = v.floorY ?? 0;
+      let fy = v.floorY ?? this.base;
       const reach = ((p.y - fy) / ly) * Math.hypot(L.x, L.z);
-      if (reach > (v.floorR ?? 0) - v.r * 0.15) fy = 0;
+      if (reach > (v.floorR ?? 0) - v.r * 0.15) fy = this.base;
       it.beam = Math.max(1.05, (p.y - fy) / ly / v.r + 0.5);
       items.push(it);
     }

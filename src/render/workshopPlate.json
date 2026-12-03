@@ -1,0 +1,13 @@
+{
+ "z": -26.0,
+ "center": [
+  0.0,
+  11.711684883996298,
+  -26.0
+ ],
+ "size": [
+  68.43070736663583,
+  27.37228294665433
+ ],
+ "note": "plate rendered by tools/blender/render_workshop.py"
+}
