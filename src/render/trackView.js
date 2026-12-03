@@ -369,7 +369,7 @@ export class TrackView {
     const H = p.yTop - y0;
     const T = { uT: { value: 0 } };
     // the goo: see-through, a slow swirl of lighter and darker
-    const goo = new THREE.MeshStandardMaterial({ color: col, emissive: col.clone().multiplyScalar(0.34), roughness: 0.6, envMapIntensity: 0.3, transparent: true, opacity: 0.76, depthWrite: false, side: THREE.DoubleSide });
+    const goo = new THREE.MeshStandardMaterial({ color: col, emissive: col.clone().multiplyScalar(0.34), roughness: 0.6, envMapIntensity: 0.3, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
     goo.onBeforeCompile = (sh) => {
       sh.uniforms.uT = T.uT;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGoo;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGoo = (modelMatrix * vec4(transformed, 1.0)).xyz;');

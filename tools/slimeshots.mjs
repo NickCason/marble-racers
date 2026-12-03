@@ -36,8 +36,10 @@ try {
   // wait for the leader to reach the tank
   await page.waitForFunction((ti) => window.mr.game.raceStage.race.racers.some((r) => r.piece >= ti), ti, { timeout: 120000 });
   await ev(() => { window.mr.game.raceStage.speed = 1; });
-  for (let k = 0; k < 5; k++) {
-    await page.waitForTimeout(k === 0 ? 900 : 1100);
+  // HERO=n: wait for the moment n marbles are in the goo at once
+  if (process.env.HERO) await page.waitForFunction(([ti, n]) => window.mr.game.raceStage.race.racers.filter((r) => r.piece === ti && r.ball.py < window.mr.game.raceStage.track.route[ti].yTop).length >= n, [ti, +process.env.HERO], { timeout: 60000, polling: 50 }).catch(() => console.log('no hero moment'));
+  for (let k = 0; k < +(process.env.SHOTS || 5); k++) {
+    await page.waitForTimeout(process.env.HERO ? (k === 0 ? 50 : 500) : k === 0 ? 900 : 1100);
     const info = await ev(([ti, k, nohud]) => {
       const s = window.mr.game.raceStage;
       const tk = s.track.route[ti];
