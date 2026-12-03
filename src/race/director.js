@@ -15,6 +15,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const _sp = new THREE.Vector3(); // (the start shots)
+const _sl = new THREE.Vector3();
+const _sc = new THREE.Vector3();
 const _pt = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1 };
 
 export class Director {
@@ -47,6 +50,7 @@ export class Director {
     this._bind();
     this.intro = null;
     this.hold = false; // the start-grid shot (before and just after GO)
+    this.goT = -1; // seconds since GO, while the start is held
   }
 
   setMode(m) {
@@ -164,7 +168,7 @@ export class Director {
     if (this.intro) {
       this._intro(dt);
     } else if (this.hold && this.mode !== 'free') {
-      this._startShot();
+      this._startShot(dt, r);
     } else if (this.pen && this.mode === 'tv') {
       this._penShot();
     } else if (this.liftRider && (this.mode === 'tv' || this.mode === 'follow')) {
@@ -190,13 +194,17 @@ export class Director {
       const b = r.ball;
       if (this.wantPos.y < b.py + 0.6) this.wantPos.y = b.py + 0.6;
     }
+    // the wanted spot out of the track's walls first, so the camera eases to
+    // somewhere it can be (pushing the eased camera out of a funnel's cone
+    // as a marble dropped down its hole made it jump)
+    if (this.mode !== 'pov' || this.intro) this._unclip(this.wantPos);
     // ease toward the wanted pose (pov is tighter)
     const kp = this.mode === 'pov' && !this.intro ? 1 - Math.exp(-dt * 18) : this.snap ? 1 : 1 - Math.exp(-dt * (this.shot?.ease ?? 4));
     const kl = this.mode === 'pov' && !this.intro ? 1 - Math.exp(-dt * 14) : this.snap ? 1 : 1 - Math.exp(-dt * 7);
     this.pos.lerp(this.wantPos, kp);
     this.look.lerp(this.wantLook, kl);
     this.snap = false;
-    if (this.mode !== 'pov' || this.intro) this._unclip(this.pos);
+    if (this.mode !== 'pov' || this.intro) this._unclip(this.pos, 0.3);
     // (and not pushed out underneath it either)
     if (r && !this.intro && this.mode !== 'free' && this.mode !== 'pov' && !this._clearPiece(r) && this.pos.y < r.ball.py + 0.4) this.pos.y = r.ball.py + 0.4;
     this.camera.position.copy(this.pos);
@@ -216,7 +224,8 @@ export class Director {
   }
 
   // keep the camera out of track walls: probe it like a small marble
-  _unclip(p) {
+  // (max: the most it's moved at once, so a push out is a glide, not a jump)
+  _unclip(p, max = Infinity) {
     const probe = _probe;
     probe.px = p.x; probe.py = p.y; probe.pz = p.z;
     _hits.n = 0;
@@ -226,7 +235,11 @@ export class Director {
       if (q.type === 'gap') continue;
       q.collide(probe, _fake);
     }
-    if (_hits.n) p.set(p.x + _hits.x, p.y + _hits.y, p.z + _hits.z);
+    if (_hits.n) {
+      const l = Math.hypot(_hits.x, _hits.y, _hits.z);
+      const k = l > max ? max / l : 1;
+      p.set(p.x + _hits.x * k, p.y + _hits.y * k, p.z + _hits.z * k);
+    }
   }
 
   _intro(dt) {
@@ -237,15 +250,13 @@ export class Director {
     const R = it.R * (1.25 - 0.25 * f);
     this.wantPos.set(it.c.x + Math.sin(a) * R, it.c.y + R * (0.55 - 0.2 * f), it.c.z + Math.cos(a) * R);
     this.wantLook.copy(it.c);
-    // last third: swoop down to the start gate
+    // last third: swoop down to where the start is watched from
     if (f > 0.68) {
       const g = (f - 0.68) / 0.32;
       const e = g * g * (3 - 2 * g);
-      const tray = this.track.startTray;
-      const s = tray.frameAtS(tray.len * 0.4);
-      _w.set(s.px - s.tx * 6 + s.bx * 4.5, s.py - s.ty * 6 + s.by * 4.5, s.pz - s.tz * 6 + s.bz * 4.5);
-      this.wantPos.lerp(_w, e);
-      this.wantLook.lerp(_v.set(s.px + s.tx * 2, s.py, s.pz + s.tz * 2), e);
+      this._startPose(_sp, _sl);
+      this.wantPos.lerp(_sp, e);
+      this.wantLook.lerp(_sl, e);
     }
     if (it.t === dt && !it.from) {
       this.pos.copy(this.wantPos);
@@ -255,13 +266,69 @@ export class Director {
     if (f >= 1) this.intro = null;
   }
 
-  // behind and above the start tray, looking down the grid at the gate
-  _startShot() {
+  // Where the start is watched from (the intro swoops down to it, the
+  // countdown holds it). TV: from the front - out over the funnel, up, a
+  // little toward its middle - looking back at the grid, the marbles facing
+  // you under the START banner. Follow and ride-along: from behind, looking
+  // down the grid (they go on from behind the marble).
+  _startPose(pos, look) {
     const tray = this.track.startTray;
+    const plate = tray.plate;
+    if (this.mode === 'tv' && plate) {
+      const f = plate.f; // at the hinge: t toward the funnel, n along the hinge
+      const fun = this.track.route.find((q) => q.plate === plate);
+      let side = 0;
+      if (fun) side = Math.max(-2.2, Math.min(2.2, ((fun.cx - f.px) * f.nx + (fun.cz - f.pz) * f.nz) * 0.45));
+      const back = plate.D * 0.45;
+      pos.set(f.px + f.tx * 7.5 + f.nx * side, f.py + 4.2, f.pz + f.tz * 7.5 + f.nz * side);
+      look.set(f.px - f.tx * back, f.py + 0.35, f.pz - f.tz * back);
+      return 46;
+    }
+    // (rising with the plate's back edge as it tips up, to see over it)
     const s = tray.frameAtS(tray.len * 0.4);
-    this.wantPos.set(s.px - s.tx * 6 + s.bx * 4.5, s.py - s.ty * 6 + s.by * 4.5, s.pz - s.tz * 6 + s.bz * 4.5);
-    this.wantLook.set(s.px + s.tx * 2, s.py, s.pz + s.tz * 2);
-    this.wantFov = 48;
+    const up = plate ? 6 + plate.D * Math.sin(plate.theta || 0) * 1.3 : 4.5, bk = plate ? 6.5 : 6;
+    pos.set(s.px - s.tx * bk + s.bx * up, s.py - s.ty * bk + s.by * up, s.pz - s.tz * bk + s.bz * up);
+    look.set(s.px + s.tx * 2, s.py, s.pz + s.tz * 2);
+    return 48;
+  }
+
+  // never under the start plate (as it tips, "behind" a marble just off
+  // it is under it): over it instead
+  _overPlate(p) {
+    const plate = this.track.startTray && this.track.startTray.plate;
+    if (!plate) return;
+    const f = plate.f;
+    const back = -((p.x - f.px) * f.tx + (p.z - f.pz) * f.tz), lat = (p.x - f.px) * f.nx + (p.z - f.pz) * f.nz;
+    if (back > -1 && back < plate.D + 1 && Math.abs(lat) < plate.width / 2 + 1) p.y = Math.max(p.y, f.py + 1.6 + Math.max(0, back) * 0.8);
+  }
+
+  // The start: the countdown from the start pose. After GO, TV stays where
+  // it is - out over the funnel, on the far side from the plate, so the
+  // plate is always behind what it's watching - and pans and zooms onto the
+  // watched marble as the plate tips and the pack pours off and swirls
+  // round. Then the director carries on from the same spot as a trackside
+  // shot (the same framing: nothing changes), until the marble's gone on
+  // down the funnel.
+  _startShot(dt, r) {
+    const fov = this._startPose(_sp, _sl);
+    this.wantPos.copy(_sp);
+    this.wantLook.copy(_sl);
+    this.wantFov = fov;
+    if (this.mode !== 'tv' || !r || !(this.goT >= 0) || !this.track.startTray.plate) return;
+    const u = Math.max(0, Math.min(1, (this.goT - 0.6) / 1.4));
+    if (u <= 0) return;
+    const e = u * u * (3 - 2 * u);
+    const p = this._tpos(r, _sc);
+    this.wantLook.lerp(p, e);
+    // zoomed to keep the marble a good size, as trackside shots are
+    const d = _sp.distanceTo(p);
+    const zoom = Math.max(18, Math.min(55, (Math.atan2(2.2, d) * 360) / Math.PI));
+    this.wantFov = fov + (zoom - fov) * e;
+    if (e >= 1 && !(this.shot && this.shot.start)) {
+      this.shot = { kind: 'trackside', start: true, label: r.feature, max: 14, pos: _sp.clone(), s: r.progress, ease: 4, side: 0, dist: 0, h: 0, ox: 0, oz: 0 };
+      this.shotT = 0;
+      this.cutCooldown = 2.2;
+    }
   }
 
   // a regroup pen: from upstream and above, the pile, the doors and the
@@ -347,6 +414,7 @@ export class Director {
       const v = this.vel;
       const yaw = Math.atan2(v.x, v.z) + Math.PI + shot.side;
       this.wantPos.set(p.x + Math.sin(yaw) * shot.dist, p.y + shot.h, p.z + Math.cos(yaw) * shot.dist);
+      this._overPlate(this.wantPos);
       this.wantLook.set(p.x + v.x * 2, p.y, p.z + v.z * 2);
       this.wantFov = 50;
     } else if (shot.kind === 'pack') {
@@ -357,6 +425,7 @@ export class Director {
       const rad = Math.min(3.5, pack ? pack.r : 2);
       const d = Math.min(9, Math.max(4.5, rad * 1.7 + 2.6));
       this.wantPos.set(c.x + Math.sin(yaw) * d, c.y + shot.h + rad * 0.5, c.z + Math.cos(yaw) * d);
+      this._overPlate(this.wantPos);
       this.wantLook.set(c.x * 0.6 + p.x * 0.4, c.y * 0.6 + p.y * 0.4, c.z * 0.6 + p.z * 0.4);
       this.wantFov = 52;
     } else if (shot.kind === 'crane') {

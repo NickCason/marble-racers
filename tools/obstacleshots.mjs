@@ -1,6 +1,6 @@
 // One of the knockout and the order-shakers in a race (track/obstacles.js):
 // wait for the pack to reach it, then pictures from beside it every SHOT_MS.
-//   node tools/obstacleshots.mjs <kickback|cannon|whirlpool|seesaw|trampoline> [out-prefix] [seed] [theme] [scene]
+//   node tools/obstacleshots.mjs <kickback|cannon|whirlpool|seesaw|trampoline|paddles> [out-prefix] [seed] [theme] [scene]
 //   (env N, SHOT_MS, DPR, W, H, DIST, UP, AZ: camera distance, height, turn)
 import { chromium } from 'playwright';
 const [type = 'kickback', out = 'shots/obs', seed = 'ob1', theme = '', scene = ''] = process.argv.slice(2);
@@ -65,6 +65,7 @@ try {
       const N = [ob.D[1] * ob.Bn[2] - ob.D[2] * ob.Bn[1], ob.D[2] * ob.Bn[0] - ob.D[0] * ob.Bn[2], ob.D[0] * ob.Bn[1] - ob.D[1] * ob.Bn[0]];
       look(m, N, [ob.D[0], 0, ob.D[2]], 0);
     } else if (type === 'trampoline') look(ob._world(ob.L / 2, 0, 2.5), ob.N, ob.T, 0);
+    else if (type === 'paddles') look(ob.hub, ob.N, ob.T, -0.8);
   }, [type, +(process.env.DIST || 10), +(process.env.UP || 3), +(process.env.AZ || 0)]);
   // the cannon: wait for it to fire someone, then shoot fast
   if (type === 'cannon' && process.env.BANG) await page.waitForFunction(() => { const s = window.mr.game.raceStage; const ob = s.track.all.find((p) => p.type === 'cannon'); return s.world.t - ob.shotAt < 0.05; }, null, { timeout: 60000, polling: 16 });

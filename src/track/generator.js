@@ -126,10 +126,11 @@ class Generator {
     // at least: a track made and tested for 12 races the same for fewer)
     this.racers = Math.max(12, opts.racers ?? 12);
     this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, hammers: true, slime: true, board: true, kickback: true, cannon: true, whirlpool: true, seesaw: true, trampoline: true, ...(opts.features || {}) };
-    // honey mode: rails aren't hexagons, and bumpers and hammers need a
-    // wide flat floor a hexagon doesn't have (marbles got pinned); the
+    // honey mode: rails aren't hexagons, and bumpers, hammers and windmills
+    // need a wide flat floor a hexagon doesn't have (marbles got pinned; a
+    // windmill's square paddles poked through the sloping walls); the
     // cannon's plunger and barrel are round
-    if (opts.honey) Object.assign(this.feat, { rails: false, bumpers: false, hammers: false, cannon: false });
+    if (opts.honey) Object.assign(this.feat, { rails: false, bumpers: false, hammers: false, paddles: false, cannon: false });
     this.occ = new Occ(1);
     if (opts.debugOcc) this.occ.onConflict = opts.debugOcc;
     this.steps = [];

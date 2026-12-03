@@ -462,18 +462,25 @@ export class RaceStage {
       if (!this.director.intro) {
         this.phase = 'grid';
         this.phaseT = 0;
+        // (held from this very frame: one frame unheld let the TV director
+        // cut to a shot - sometimes a post across the track - and swing back)
+        this.director.hold = true;
+        this.director.goT = -1;
         this.hud.hideIntro();
         this.hud.broadcast(true);
       }
     } else if (this.phase === 'grid') {
       this.director.hold = true;
+      this.director.goT = -1;
       if (this.phaseT > 0.6 && race.state === 'grid') race.startCountdown(3);
       if (race.state === 'running') {
         this.phase = 'race';
         this.phaseT = 0;
       }
     } else if (this.phase === 'race') {
-      // watch the gate drop and the pack pour out, then hand over
+      // watch the gate drop and the pack pour out, then hand over (TV pans
+      // onto the watched marble meanwhile: director._startShot)
+      this.director.goT = this.phaseT;
       this.director.hold = this.phaseT < 2.2;
       // follow my best-placed marble unless the kid picked one
       if (!this.userFocused && this.mine.size) {

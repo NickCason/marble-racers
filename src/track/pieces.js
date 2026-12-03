@@ -127,7 +127,7 @@ export class Revolution {
 // ---------------------------------------------------------------------------
 // Oriented box contact: centre C, unit axes U,V,W with half extents a,b,c.
 // vs(qx,qy,qz) optional surface velocity at the contact point.
-function boxContact(ball, world, C, U, V, W, a, bb, c, kind, eMul, vsFn, noDown = null) {
+function boxContact(ball, world, C, U, V, W, a, bb, c, kind, eMul, vsFn, noDown = null, fwd = null) {
   const dx = ball.px - C[0], dy = ball.py - C[1], dz = ball.pz - C[2];
   const lu = dx * U[0] + dy * U[1] + dz * U[2];
   const lv = dx * V[0] + dy * V[1] + dz * V[2];
@@ -152,8 +152,20 @@ function boxContact(ball, world, C, U, V, W, a, bb, c, kind, eMul, vsFn, noDown 
   const nx = nu * U[0] + nv * V[0] + nw * W[0];
   const ny = nu * U[1] + nv * V[1] + nw * W[1];
   const nz = nu * U[2] + nv * V[2] + nw * W[2];
-  // a paddle coming down on top of a marble lets it be (no pinning)
-  if (noDown && nx * noDown[0] + ny * noDown[1] + nz * noDown[2] < -0.45) return;
+  // a paddle coming down on top of a marble: no pinning it to the floor.
+  // With fwd, it shoves the marble along the floor (the way the paddle is
+  // sweeping) out from under it; without, it lets it be (passes through)
+  let nX = nx, nY = ny, nZ = nz;
+  if (noDown) {
+    const dn = nx * noDown[0] + ny * noDown[1] + nz * noDown[2];
+    if (dn < -0.45) {
+      if (!fwd) return;
+      nX = nx - noDown[0] * dn; nY = ny - noDown[1] * dn; nZ = nz - noDown[2] * dn;
+      const l = Math.hypot(nX, nY, nZ);
+      if (l < 0.35) { nX = fwd[0]; nY = fwd[1]; nZ = fwd[2]; }
+      else { nX /= l; nY /= l; nZ /= l; }
+    }
+  }
   let vx = 0, vy = 0, vz = 0;
   if (vsFn) {
     const qx = C[0] + cu * U[0] + cv * V[0] + cw * W[0];
@@ -162,7 +174,7 @@ function boxContact(ball, world, C, U, V, W, a, bb, c, kind, eMul, vsFn, noDown 
     const v = vsFn(qx, qy, qz);
     vx = v[0]; vy = v[1]; vz = v[2];
   }
-  world.contact(ball, nx, ny, nz, depth, vx, vy, vz, kind, eMul);
+  world.contact(ball, nX, nY, nZ, depth, vx, vy, vz, kind, eMul);
 }
 
 // ---------------------------------------------------------------------------
@@ -286,7 +298,10 @@ export class PaddleWheel {
     this.kind = 'paddles';
     this.f = { ...frame };
     this.width = width;
-    this.R = opts.R ?? 1.25; // paddle length
+    // paddle length: long enough that between two paddles there's a pocket
+    // even the biggest marble fits (1.25 pinched the Boulder: scratch/
+    // windmill.mjs)
+    this.R = opts.R ?? 1.6;
     this.gap = opts.gap ?? 0.18; // clearance between paddle tips and floor
     this.n = opts.n ?? 4;
     this.omega = opts.omega ?? 2.2; // rad/s; positive pushes marbles forward
@@ -304,6 +319,10 @@ export class PaddleWheel {
     this.N = [f.nx, f.ny, f.nz];
     this.T = [f.tx, f.ty, f.tz];
     this.B = [f.bx, f.by, f.bz];
+    this._back = [-f.tx, -f.ty, -f.tz];
+    // a paddle coming down on a marble shoves it along the floor (else it
+    // passed straight through it)
+    this.shove = opts.shove ?? true;
     const e = Math.max(width / 2, this.R) + 0.8;
     this.aabb = [this.hub[0] - e, this.hub[1] - e, this.hub[2] - e, this.hub[0] + e, this.hub[1] + e, this.hub[2] + e];
     this._C = [0, 0, 0];
@@ -337,7 +356,7 @@ export class PaddleWheel {
       W[0] = V[1] * N[2] - V[2] * N[1]; W[1] = V[2] * N[0] - V[0] * N[2]; W[2] = V[0] * N[1] - V[1] * N[0];
       const h = this.R / 2 + 0.05;
       C[0] = hub[0] + V[0] * h; C[1] = hub[1] + V[1] * h; C[2] = hub[2] + V[2] * h;
-      boxContact(b, world, C, N, V, W, this.width / 2 - 0.05, this.R / 2, 0.07, 8, 0.6, vs, B);
+      boxContact(b, world, C, N, V, W, this.width / 2 - 0.05, this.R / 2, 0.07, 8, 0.6, vs, B, this.shove ? (this.omega >= 0 ? T : this._back) : null);
     }
   }
   progress() {
