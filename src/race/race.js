@@ -250,6 +250,9 @@ export class Race {
         continue;
       }
       const since = this.t - r.bestAt;
+      // sinking through slime is slow on purpose (bubbles can hold a marble
+      // up a while): only rescue if it's been very long
+      if (route[r.piece] && route[r.piece].slow && since < 20) continue;
       if (since > 5 && r.avgSpeed < 1.0 && r.nudges < 2 + r.rescues * 2) {
         r.nudges++;
         r.bestAt = this.t - 2.5; // next nudge in 2.5 s if still stuck

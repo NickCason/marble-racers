@@ -53,6 +53,7 @@ export class Ball {
     this.oqx = 0; this.oqy = 0; this.oqz = 0; this.oqw = 1; // orientation before the last step
     this.trackN = 0; // normal impulse from the track this step
     this.gnx = 0; this.gny = 1; this.gnz = 0; // the track under it (most upward contact normal, this step)
+    this.goo = -1; // world time of the last step it spent in slime (knocks there are dead)
   }
 
   setPos(x, y, z) {
@@ -496,7 +497,8 @@ export class World {
               c.nx = nx; c.ny = ny; c.nz = nz;
               c.depth = rr - d;
               c.vsx = 0; c.vsy = 0; c.vsz = 0;
-              c.e = Math.sqrt(A.eBall * B.eBall);
+              // in slime, marbles meet with a soft thud, not a clack
+              c.e = A.goo === this.t || B.goo === this.t ? 0.08 : Math.sqrt(A.eBall * B.eBall);
               c.mu = 0.5 * Math.sqrt(A.mu * B.mu);
               c.kind = 2;
               c.crrMul = 1;

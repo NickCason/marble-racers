@@ -21,6 +21,9 @@ export class Gap {
     this.aabb = [0, 0, 0, 0, 0, 0]; // never collides
     this.radius = opts.radius ?? 5;
     this.below = opts.below ?? 12;
+    // how far above the line a marble can be and still count as in the gap
+    // (a drop into a silo or tank: barely; other track may pass overhead)
+    this.above = opts.above ?? 8;
   }
   collide() {}
   progress(b) {
@@ -30,7 +33,7 @@ export class Gap {
     const lat = Math.abs(dx * this.dir[2] - dz * this.dir[0]);
     if (lat > this.radius) return -1;
     const y = this.a[1] + (this.b[1] - this.a[1]) * Math.max(0, Math.min(1, s / this.len));
-    if (b.py > y + 8 || b.py < y - this.below) return -1;
+    if (b.py > y + this.above || b.py < y - this.below) return -1;
     return Math.max(0, Math.min(this.len, s));
   }
   spawnAt(s) {
@@ -121,6 +124,8 @@ export class Track {
     }
     if (p.type === 'revolution') {
       if (p.kind === 'bowl') return { x: p.cx, y: p.cy + 1.5, z: p.cz, dx: 0, dy: -1, dz: 0, s: p.s0 };
+      // the slime tank: set it down in the bowl, past the slime
+      if (p.slime) return { x: p.cx + p.hole + 0.6, y: p.cy + p.bowlY(p.hole + 0.6) + r + 0.3, z: p.cz, dx: 0, dy: -1, dz: 0, s: p.s0 + p.vLen + p.spiral * 0.8 };
       // drop it in near the hole so it spirals out quickly
       const rho = Math.min(p.R - 1, p.hole + 1.2);
       const y = p.cy + 0.9 + r;
@@ -149,6 +154,8 @@ export class Track {
     } else if (p.type === 'plinko') {
       const q = p._world(local, 0, 0.5);
       out.x = q[0]; out.y = q[1]; out.z = q[2]; out.dx = p.D[0]; out.dy = p.D[1]; out.dz = p.D[2];
+    } else if (p.pointAt) {
+      p.pointAt(local, out);
     } else if (p.type === 'revolution') {
       const f = local / p.len;
       const rho = p.kind === 'bowl' ? p.R * (1 - f) : p.R - (p.R - p.hole) * Math.min(1, f * 1.1);

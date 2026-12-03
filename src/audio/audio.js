@@ -146,6 +146,17 @@ export class Sound {
       const jit = 0.94 + Math.random() * 0.12;
       // bigger marbles ring lower
       const sizeRate = Math.pow(0.5 / a.r, 0.35) * jit;
+      if (e.kind === 12) {
+        // splashing into slime: a deep blorp, bigger marbles lower
+        this.play('blorp', L * 1.3, sizeRate * 0.8, c.pan);
+        continue;
+      }
+      if (e.b && info.goo && (info.goo(a) || info.goo(e.b))) {
+        // knocking together inside the slime: a soft, smothered thud
+        this.lastByBall.set(e.b.id, now);
+        this.play('whap', L * 0.45, jit * 1.5, c.pan);
+        continue;
+      }
       if (e.b) {
         // marble on marble: both ring, a soft one damps a hard one
         const mB = MATERIAL_VOICE[info.mat(e.b)] || MATERIAL_VOICE.glass;

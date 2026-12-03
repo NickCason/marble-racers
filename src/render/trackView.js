@@ -347,6 +347,7 @@ export class TrackView {
       const ring = this.add(new THREE.Mesh(new THREE.TorusGeometry(p.R, 0.09, 8, 64), this.mat('plastic', p.color)));
       ring.rotation.x = Math.PI / 2;
       ring.position.set(p.cx, p.cy + Math.max(top.ay, top.by), p.cz);
+      if (p.slime) this.slimeTank(p);
       return;
     }
     const look = this.styleOf(p);
@@ -356,6 +357,149 @@ export class TrackView {
       mesh.renderOrder = 2;
       mesh.layers.set(GLASS_LAYER);
     }
+  }
+
+  // The slime tank (track/slime.js): the goo in the theme's slime colour,
+  // its rippling top, the bubbles rising through it, and the glass sleeve
+  // round the top.
+  slimeTank(p) {
+    const col = new THREE.Color(this.theme.slime ?? 0x7ddc3a);
+    const R = p.R - 0.07;
+    const y0 = p.cy - 0.05;
+    const H = p.yTop - y0;
+    const T = { uT: { value: 0 } };
+    // the goo: see-through, a slow swirl of lighter and darker
+    const goo = new THREE.MeshStandardMaterial({ color: col, emissive: col.clone().multiplyScalar(0.34), roughness: 0.6, envMapIntensity: 0.3, transparent: true, opacity: 0.76, depthWrite: false, side: THREE.DoubleSide });
+    goo.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = T.uT;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGoo;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGoo = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGoo;\nuniform float uT;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float sw = sin(vGoo.x * 2.1 + sin(vGoo.y * 1.3 + uT * 0.7) * 1.8) * sin(vGoo.z * 1.9 + vGoo.y * 0.8 - uT * 0.5);
+          float sw2 = sin(vGoo.y * 3.2 - uT * 0.9 + sin(vGoo.x * 1.7 + vGoo.z * 1.3) * 2.0);
+          // darker deep goo, lighter streaks curling through it
+          diffuseColor.rgb *= 0.7 + 0.3 * sw;
+          diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * 1.7 + 0.12, vec3(1.0)), smoothstep(0.55, 0.95, sw2) * 0.55);`,
+        );
+    };
+    goo.customProgramCacheKey = () => 'slime-goo';
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(R, R, H, 48, 1, true), goo);
+    body.position.set(p.cx, y0 + H / 2, p.cz);
+    body.renderOrder = 1;
+    this.group.add(body);
+    // the top: glossy, rippling where marbles splash in and bubbles pop
+    const RIP = 10;
+    const rip = Array.from({ length: RIP }, () => new THREE.Vector4(0, 0, -99, 0));
+    const topM = new THREE.MeshStandardMaterial({ color: col.clone().lerp(new THREE.Color(1, 1, 1), 0.08), emissive: col.clone().multiplyScalar(0.26), roughness: 0.14, envMapIntensity: 0.6, transparent: true, opacity: 0.88, depthWrite: false, side: THREE.DoubleSide });
+    topM.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = T.uT;
+      sh.uniforms.uRip = { value: rip };
+      sh.vertexShader = sh.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uT;
+          uniform vec4 uRip[${RIP}];
+          float gooH(vec2 q) {
+            float h = 0.025 * sin(q.x * 2.3 + uT * 1.4) * sin(q.y * 2.1 - uT * 1.1);
+            for (int i = 0; i < ${RIP}; i++) {
+              float age = uT - uRip[i].z;
+              if (age < 0.0 || age > 2.5) continue;
+              float r = length(q - uRip[i].xy);
+              h += uRip[i].w * exp(-age * 1.6) * sin(9.0 * r - 11.0 * age) * exp(-r * 1.1) * smoothstep(0.5 + age * 1.3, age * 1.3, r);
+            }
+            return h;
+          }`,
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          `vec2 gq = (modelMatrix * vec4(position, 1.0)).xz;
+          float gh = gooH(gq);
+          float ghx = gooH(gq + vec2(0.04, 0.0)) - gh;
+          float ghz = gooH(gq + vec2(0.0, 0.04)) - gh;
+          vec3 objectNormal = normalize(vec3(-ghx / 0.04, 1.0, -ghz / 0.04));
+          #ifdef USE_TANGENT
+            vec3 objectTangent = vec3(tangent.xyz);
+          #endif`,
+        )
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += gh;');
+    };
+    topM.customProgramCacheKey = () => 'slime-top';
+    const topG = new THREE.CircleGeometry(R, 56);
+    topG.rotateX(-Math.PI / 2);
+    const surf = new THREE.Mesh(topG, topM);
+    surf.position.set(p.cx, p.yTop, p.cz);
+    surf.renderOrder = 1;
+    this.group.add(surf);
+    // bubbles
+    const MAXB = 18;
+    // bubbles: clear in the middle, a bright rim and a glint
+    const bubM = new THREE.MeshStandardMaterial({ color: col.clone().lerp(new THREE.Color(1, 1, 1), 0.75), emissive: col.clone().multiplyScalar(0.2), roughness: 0.04, metalness: 0.0, transparent: true, depthWrite: false });
+    bubM.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `float rim = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+        outgoingLight += vec3(0.9) * pow(rim, 2.5);
+        diffuseColor.a = mix(0.1, 0.95, pow(rim, 1.6));
+        #include <opaque_fragment>`,
+      );
+    };
+    bubM.customProgramCacheKey = () => 'slime-bubble';
+    const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), bubM, MAXB);
+    bubbles.frustumCulled = false;
+    bubbles.renderOrder = 1;
+    this.group.add(bubbles);
+    // the glass sleeve round the top, open toward the chute
+    if (p.sleeveH) {
+      const th0 = Math.PI / 2 - p.openAng; // three's cylinder angle of the opening
+      const sl = new THREE.Mesh(new THREE.CylinderGeometry(p.R, p.R, p.sleeveH, 48, 1, true, th0 + p.openHalf, Math.PI * 2 - 2 * p.openHalf), this.mat('glass', 0));
+      sl.position.set(p.cx, p.cy + p.top + p.sleeveH / 2, p.cz);
+      sl.renderOrder = 2;
+      this.add(sl, false);
+      // a coloured band along its top edge
+      const band = this.add(new THREE.Mesh(new THREE.CylinderGeometry(p.R + 0.02, p.R + 0.02, 0.14, 48, 1, true, th0 + p.openHalf, Math.PI * 2 - 2 * p.openHalf), this.mat('plastic', p.color)));
+      band.position.set(p.cx, p.cy + p.top + p.sleeveH - 0.07, p.cz);
+    }
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    let seenPop = 0, seenSplash = 0, ri = 0;
+    this.animated.push({
+      update: (t) => {
+        T.uT.value = t;
+        const bs = p.bubbles;
+        for (let i = 0; i < MAXB; i++) {
+          const b = bs[i];
+          if (b) {
+            // a little wobble as they go
+            const w = 1 + 0.08 * Math.sin(t * 9 + b.ph * 3);
+            v.set(b.x, b.y, b.z);
+            sc.set(b.r * w, (b.r / w) * 1.02, b.r * w);
+          } else {
+            v.set(p.cx, p.cy, p.cz);
+            sc.set(0, 0, 0);
+          }
+          m4.compose(v, q, sc);
+          bubbles.setMatrixAt(i, m4);
+        }
+        bubbles.instanceMatrix.needsUpdate = true;
+        // new ripples: pops and splashes since last frame
+        for (const e of p.pops) {
+          if (e.t <= seenPop) continue;
+          seenPop = e.t;
+          rip[ri++ % RIP].set(e.x, e.z, e.t, 0.05 + e.r * 0.12);
+        }
+        for (const e of p.splashes) {
+          if (e.t <= seenSplash) continue;
+          seenSplash = e.t;
+          rip[ri++ % RIP].set(e.x, e.z, e.t, Math.min(0.22, 0.06 + e.s * 0.015));
+        }
+      },
+    });
   }
 
   plinko(p) {

@@ -19,6 +19,7 @@ import * as B from './builders.js';
 import { RNG } from '../rng.js';
 import { trackName } from './names.js';
 import { LapLift } from './lift.js';
+import { SlimeTank } from './slime.js';
 import { defaultScene } from '../scenes.js';
 
 const DEG = Math.PI / 180;
@@ -105,7 +106,7 @@ class Generator {
     this.opts = opts;
     this.size = LENGTHS[opts.length || 'medium'];
     this.racers = opts.racers ?? 12;
-    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, hammers: true, ...(opts.features || {}) };
+    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, hammers: true, slime: true, ...(opts.features || {}) };
     this.occ = new Occ(1);
     this.steps = [];
     this.g = 0; // route length so far
@@ -391,6 +392,7 @@ class Generator {
       boost: f.boost && v < 9 && c('boost') < 2 ? 4 : 0,
       tumbler: f.tumbler && c('tumbler') < 1 ? 3 : 0,
       rails: f.rails && c('rails') < 2 ? 5 - c('rails') * 2 : 0,
+      slime: f.slime && h > 15 && c('slime') < 1 ? 5 : 0,
     };
     if (v > 13) {
       w.dive = 0;
@@ -921,7 +923,7 @@ class Generator {
       const board = new Gate(bf, R * 1.5, 3.2);
       board.kind = 'backboard';
       step.extras.push(board);
-      const gap = new Gap(e.p.slice(), [cx, cy + depth, cz], { kind: 'drop', feature: 'THE DROP', below: H + 6, radius: R + 1 });
+      const gap = new Gap(e.p.slice(), [cx, cy + depth, cz], { kind: 'drop', feature: 'THE DROP', below: H + 6, radius: R + 1, above: 3 });
       step.route.push(gap);
       step.g1 += gap.len;
       step.route.push(cat);
@@ -931,6 +933,50 @@ class Generator {
       const ehx = Math.sin(yaw), ehz = Math.cos(yaw);
       const et = new Turtle(cx - ehx * 1.37, cy - 1.0, cz - ehz * 1.37, yaw, -89.5 * DEG);
       const elbow = new Channel(B.straight(et, 9, -6 * DEG), makeProfile('tube', { w: 2.6 }), { kind: 'drop', material: 'glass', color: this.curColor });
+      step.route.push(elbow);
+      this.channelSpheres(elbow, step.g1, step.spheres, { air: false });
+      step.g1 += elbow.len;
+      step.turtle = et;
+      step.v1 = 5.5;
+      step.joint = 18;
+      return step;
+    }, 8);
+  }
+
+  // ---- slime: off the end of a chute into a tall glass tank of slime -------
+  // (track/slime.js). Like the drop, the tank's wall comes up to just under
+  // the chute, with a glass backboard beyond it for the fast ones.
+  f_slime() {
+    return this.attempt(() => {
+      const step = this.begin('slime');
+      const t = step.turtle;
+      const rng = this.rng;
+      this.addChannel(step, B.straight(t, 3.5, -2 * DEG), this.profileFor('std'), { kind: 'slime', feature: 'SLIME TANK' });
+      const e = t.frame();
+      const R = rng.float(2.7, 3.1);
+      const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+      const cx = e.p[0] + hx * (R - 1.3), cz = e.p[2] + hz * (R - 1.3);
+      const depth = 1.3;
+      const H = rng.float(5.8, 7.4); // chute floor down to the bowl's rim
+      const cy = e.p[1] - H - depth;
+      const rimH = H - 0.5;
+      // slime most of the way up, leaving a drop to splash in from
+      const fill = depth + rimH * rng.float(0.5, 0.62);
+      // the sleeve's opening faces the chute
+      const openAng = Math.atan2(e.p[2] - cz, e.p[0] - cx);
+      const tank = new SlimeTank(cx, cy, cz, { R, depth, rimH, hole: 1.25, pipe: 1.0, turns: 0.6, fill, sleeveH: 3.4, openAng, openHalf: 0.62 }, { color: this.nextColor(), seed: rng.int(1, 2 ** 30), feature: 'SLIME TANK' });
+      const rimTop = cy + depth + rimH;
+      const gap = new Gap(e.p.slice(), [cx, rimTop, cz], { kind: 'slime', feature: 'SLIME TANK', below: H + 6, radius: R + 1, above: 3 });
+      step.route.push(gap);
+      step.g1 += gap.len;
+      step.route.push(tank);
+      step.g1 += tank.len;
+      // the tank and the air above it (marbles fly in over the rim, to the backboard)
+      this.cylinderSpheres(cx, cz, R + 0.6, cy - 1, rimTop + 3.8, step.g1 - tank.len, step.spheres);
+      const yaw = t.yaw + rng.float(-1.4, 1.4);
+      const ehx = Math.sin(yaw), ehz = Math.cos(yaw);
+      const et = new Turtle(cx - ehx * 1.37, cy - 1.0, cz - ehz * 1.37, yaw, -89.5 * DEG);
+      const elbow = new Channel(B.straight(et, 9, -6 * DEG), makeProfile('tube', { w: 2.6 }), { kind: 'slime', material: 'glass', color: this.curColor });
       step.route.push(elbow);
       this.channelSpheres(elbow, step.g1, step.spheres, { air: false });
       step.g1 += elbow.len;
@@ -1087,7 +1133,7 @@ function smoothstep(x) {
   return x * x * (3 - 2 * x);
 }
 
-const SPECIAL = new Set(['loop', 'jump', 'funnel', 'plinko', 'drop', 'bumpers', 'paddles', 'tumbler', 'boost', 'hammers']);
+const SPECIAL = new Set(['loop', 'jump', 'funnel', 'plinko', 'drop', 'bumpers', 'paddles', 'tumbler', 'boost', 'hammers', 'slime']);
 
 function matOf(kind) {
   return kind === 'tube' ? 'glass' : kind === 'rails' ? 'metal' : 'plastic';

@@ -79,6 +79,8 @@ export class RaceStage {
     const matById = new Map(this.race.racers.map((r) => [r.ball.id, r.def.material || (r.def.type === 'bricks' ? 'brick' : 'glass')]));
     this.soundInfo = {
       mat: (ball) => matById.get(ball.id) || 'glass',
+      // in slime this step or the last (knocks there are smothered)
+      goo: (ball) => this.world.t - ball.goo < 0.02,
       surface: (piece, kind) => {
         if (kind === 4) return 'glass';
         if (kind === 3) return 'metal';
@@ -605,6 +607,16 @@ export class RaceStage {
       lp.set(r, r.piece);
       const p = this.track.route[r.piece];
       if (p && p.boost) this._soundAt('zoop', r.ball.px, r.ball.py, r.ball.pz, 0.5);
+    }
+    // slime tanks: bubbles popping at the top, small ones higher
+    const tanks = this._tanks || (this._tanks = this.track.route.filter((p) => p.slime));
+    for (const tk of tanks) {
+      let n = 0;
+      for (const e of tk.pops) {
+        if (e.t <= (tk.heardPop || 0)) continue;
+        tk.heardPop = e.t;
+        if (n++ < 2) this._soundAt('blorp', e.x, e.y, e.z, 0.12 + e.r * 0.35, 1.25 + (0.6 - e.r) * 1.6);
+      }
     }
   }
 
