@@ -8,6 +8,7 @@ import { profileContacts, lerpProfile } from '../physics/profile.js';
 const _f = newFrame();
 const _u = [0];
 const _buf = new Float64Array(24);
+const _loc = [0, 0];
 
 export class Channel {
   // frames: [{p,t,n,b}], profile: from makeProfile, opts:
@@ -22,6 +23,7 @@ export class Channel {
     this.type = 'channel';
     this.kind = opts.kind || 'run';
     this.path = Path.fromFrames(frames);
+    this.path.buildIndex(3);
     this.profile = profile;
     this.profileB = opts.profileB || null;
     this.blend = opts.blend || ((x) => x);
@@ -58,26 +60,54 @@ export class Channel {
     return p;
   }
 
-  // Where is this ball along the piece? Fills `_f`, returns true if inside.
+  // Where is this ball along the piece? Fills `_f` (and _lx/_ly, the ball's
+  // position in the profile plane), returns true if the ball is near the
+  // channel. The per-ball hint keeps it on the right part of paths that pass
+  // close to themselves (a loop's entry and exit); a stale or missing hint is
+  // re-seeded from the nearest sample.
   _locate(b) {
     const P = this.path;
-    const hint = this.hints[b.id] ?? -1;
-    const i = P.locate(b.px, b.py, b.pz, hint, _u);
-    if (i < 0) return false;
-    this.hints[b.id] = i;
-    P.frameAt(i, Math.max(0, Math.min(1, _u[0])), _f);
-    return true;
+    let hint = this.hints[b.id] ?? -1;
+    if (hint >= 0) {
+      const i = P.locate(b.px, b.py, b.pz, hint, _u);
+      if (i >= 0 && this._near(b, i)) {
+        this.hints[b.id] = i;
+        return true;
+      }
+    }
+    const seed = P.nearestNear(b.px, b.py, b.pz);
+    if (seed < 0) {
+      this.hints[b.id] = -1;
+      return false;
+    }
+    const i = P.locate(b.px, b.py, b.pz, seed, _u);
+    if (i >= 0 && this._near(b, i)) {
+      this.hints[b.id] = i;
+      return true;
+    }
+    this.hints[b.id] = -1;
+    return false;
+  }
+
+  _near(b, i) {
+    const f = this.path.frameAt(i, Math.max(0, Math.min(1, _u[0])), _f);
+    const dx = b.px - f.px, dy = b.py - f.py, dz = b.pz - f.pz;
+    const x = dx * f.nx + dy * f.ny + dz * f.nz;
+    const y = dx * f.bx + dy * f.by + dz * f.bz;
+    _loc[0] = x;
+    _loc[1] = y;
+    const prof = this.profileAt(f.s / this.len);
+    const m = prof.t + b.r + 0.6;
+    return Math.abs(x) < prof.w / 2 + m && y > -m && y < prof.h + m + 2;
   }
 
   collide(b, world) {
     if (!this._locate(b)) return;
     const f = _f;
-    const dx = b.px - f.px, dy = b.py - f.py, dz = b.pz - f.pz;
-    const x = dx * f.nx + dy * f.ny + dz * f.nz;
-    const y = dx * f.bx + dy * f.by + dz * f.bz;
-    // quick reject: far outside the profile's box
+    const x = _loc[0];
+    const y = _loc[1];
     const prof = this.profileAt(f.s / this.len);
-    if (Math.abs(x) > prof.w / 2 + prof.t + b.r + 0.5 || y > prof.h + prof.t + b.r + 0.5 || y < -b.r - prof.t - 0.5) return;
+    if (y > prof.h + prof.t + b.r + 0.1) return;
     const s01 = f.s / this.len;
     const n = profileContacts(prof, x, y, b.r, _buf);
     for (let k = 0; k < n; k++) {
@@ -104,17 +134,12 @@ export class Channel {
     }
   }
 
-  // Global-progress helper: local s of the ball, or -1 if not over the piece.
+  // Global-progress helper: local s of the ball, or -1 if not in the piece.
   progress(b) {
     if (!this._locate(b)) return -1;
-    // only count it if the ball is reasonably inside the profile
-    const f = _f;
-    const dx = b.px - f.px, dy = b.py - f.py, dz = b.pz - f.pz;
-    const x = dx * f.nx + dy * f.ny + dz * f.nz;
-    const y = dx * f.bx + dy * f.by + dz * f.bz;
-    const prof = this.profileAt(f.s / this.len);
-    if (Math.abs(x) > prof.w / 2 + 1.5 || y > prof.h + 4 || y < -2.5) return -1;
-    return f.s;
+    const prof = this.profileAt(_f.s / this.len);
+    if (Math.abs(_loc[0]) > prof.w / 2 + 0.6 || _loc[1] < -1 || _loc[1] > prof.h + 3) return -1;
+    return _f.s;
   }
 
   // Frame at local arc length s (for spawning, cameras, rescue).

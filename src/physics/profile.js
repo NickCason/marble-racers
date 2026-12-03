@@ -200,7 +200,9 @@ export function profileOutline(prof, arcSteps = 10) {
     } else {
       const full = q.a1 - q.a0 >= TAU - 1e-6;
       const span = q.a1 - q.a0;
-      const steps = Math.max(3, Math.ceil(arcSteps * (span / Math.PI) * Math.max(1, Math.sqrt(q.r * 2))));
+      // step count depends on the span only, so lerped profiles keep the
+      // same topology
+      const steps = Math.max(3, Math.ceil(arcSteps * (span / Math.PI)));
       const pts = [];
       const nrm = [];
       const N = full ? steps : steps + 1;

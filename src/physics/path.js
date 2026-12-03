@@ -116,6 +116,39 @@ export class Path {
     return -1;
   }
 
+  // Spatial index of samples (so a ball can find "its" part of a long or
+  // self-overlapping path, e.g. a loop's entry vs exit, without a full scan).
+  buildIndex(cell = 3) {
+    this.icell = cell;
+    this.index = new Map();
+    for (let i = 0; i < this.n; i++) {
+      const k = ikey(Math.floor(this.cx[i] / cell), Math.floor(this.cy[i] / cell), Math.floor(this.cz[i] / cell));
+      let l = this.index.get(k);
+      if (!l) this.index.set(k, (l = []));
+      l.push(i);
+    }
+  }
+
+  // Nearest sample within the 27 cells around p, or -1 if none.
+  nearestNear(px, py, pz) {
+    const c = this.icell;
+    const x = Math.floor(px / c), y = Math.floor(py / c), z = Math.floor(pz / c);
+    let best = -1;
+    let bd = Infinity;
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++) {
+          const l = this.index.get(ikey(x + dx, y + dy, z + dz));
+          if (!l) continue;
+          for (let k = 0; k < l.length; k++) {
+            const i = l[k];
+            const d = (px - this.cx[i]) ** 2 + (py - this.cy[i]) ** 2 + (pz - this.cz[i]) ** 2;
+            if (d < bd) { bd = d; best = i; }
+          }
+        }
+    return best < 0 ? -1 : Math.min(best, this.n - 2);
+  }
+
   _nearestSample(px, py, pz) {
     let best = 0;
     let bd = Infinity;
@@ -155,6 +188,10 @@ export class Path {
     f.s = this.s[i] * v + this.s[j] * u;
     return f;
   }
+}
+
+function ikey(x, y, z) {
+  return ((x + 32768) * 65536 + (y + 32768)) * 65536 + (z + 32768);
 }
 
 export function newFrame() {
