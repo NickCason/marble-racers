@@ -367,7 +367,7 @@ export class TrackView {
     for (const p of this.track.route) {
       if (p.type !== 'channel' || p.spin) continue;
       const P = p.path;
-      const every = 6;
+      const every = 8.5;
       for (let s = 2; s < p.len - 1; s += every) {
         const f = p.frameAtS(s);
         if (f.by < 0.55) continue; // steep/inverted bits (loops) hang from their neighbours
@@ -402,7 +402,7 @@ export class TrackView {
     const mat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.6, metalness: 0.1 });
     const inst = new THREE.InstancedMesh(geo, mat, poles.length);
     const m = new THREE.Matrix4();
-    poles.forEach(([x, y0, z, y1, r = 0.11], i) => {
+    poles.forEach(([x, y0, z, y1, r = 0.13], i) => {
       const h = Math.max(0.01, y0 - y1);
       m.makeScale(r, h, r).setPosition(x, (y0 + y1) / 2, z);
       inst.setMatrixAt(i, m);
@@ -412,7 +412,7 @@ export class TrackView {
     this.group.add(inst);
     // feet
     const feet = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.2, 0.12, 16), mat, poles.length);
-    poles.forEach(([x, , z, y1, r = 0.11], i) => {
+    poles.forEach(([x, , z, y1, r = 0.13], i) => {
       m.makeScale(r * 3, 1, r * 3).setPosition(x, y1 + 0.06, z);
       feet.setMatrixAt(i, m);
     });

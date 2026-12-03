@@ -135,5 +135,31 @@ window.mr = {
     return race.order.slice(0, 3).map((r) => r.name + ' ' + r.progress.toFixed(0)).join(', ');
   },
   cam(mode) { camMode = mode; },
+  // frame the whole track from azimuth/elevation (degrees)
+  frame(az = 40, el = 30, k = 1.0) {
+    camMode = 'free';
+    const bb = track.bounds;
+    const c = new THREE.Vector3((bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2);
+    const r = Math.hypot(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]) / 2;
+    const d = (r / Math.tan((camera.fov * Math.PI) / 360)) * 0.8 * k;
+    const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
+    camera.position.set(c.x + Math.cos(e) * Math.sin(a) * d, c.y + Math.sin(e) * d, c.z + Math.cos(e) * Math.cos(a) * d);
+    controls.target.copy(c);
+    controls.update();
+    env.follow(c, r * 1.1);
+  },
+  // look at a route feature (by label) from nearby
+  feature(label, dist = 14, el = 35, az = 30) {
+    const f = track.features.find((x) => x.label === label);
+    if (!f) return 'none';
+    const pt = track.pointAt((f.s0 + f.s1) / 2);
+    camMode = 'free';
+    const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
+    camera.position.set(pt.x + Math.cos(e) * Math.sin(a) * dist, pt.y + Math.sin(e) * dist, pt.z + Math.cos(e) * Math.cos(a) * dist);
+    controls.target.set(pt.x, pt.y, pt.z);
+    controls.update();
+    env.follow(controls.target, dist * 1.4);
+    return label;
+  },
   shotAt(x, y, z, tx, ty, tz) { camMode = 'free'; camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update(); },
 };
