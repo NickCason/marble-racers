@@ -21,7 +21,7 @@ try {
   await page.waitForFunction(() => window.mr?.game);
   await page.waitForTimeout(800);
   await ev((a) => { window.__SCENE = a[0]; window.__THEME = a[1]; if (a[2]) window.__SK = a[2]; window.__K = a[3]; }, [process.env.SCENE || '', process.env.THEME || '', process.env.SK || '', process.env.K || '5']);
-  if (what !== 'race' && what !== 'close') {
+  if (what !== 'race' && what !== 'close' && what !== 'pen') {
     await ev(async (skins) => {
       const { game } = window.mr;
       const { fromSkin } = await import('/src/marbles/catalog.js');
@@ -134,7 +134,24 @@ try {
             const a = base + da;
             const pos = new V(spot.x + Math.cos(a) * Math.cos(el) * D, spot.y + Math.sin(el) * D, spot.z + Math.sin(a) * Math.cos(el) * D);
             const up = spot.clone(); up.y += 0.05;
-            if (s.director._clear(pos, up) && s.director._clear(pos, ctr)) { best = pos; break; }
+            // stricter than the director's check: from the lens itself
+            const clear = (a, b) => {
+              const probe = { px: 0, py: 0, pz: 0, r: 0.35, id: -77 };
+              let hits = 0;
+              const fake = { contact() { hits++; } };
+              const d = b.clone().sub(a);
+              const len = d.length();
+              for (let t = 0; t < len - 0.45; t += 0.2) {
+                probe.px = a.x + (d.x / len) * t; probe.py = a.y + (d.y / len) * t; probe.pz = a.z + (d.z / len) * t;
+                for (const q of s.world.piecesNear(probe.px, probe.py, probe.pz)) {
+                  if (q.type === 'gap') continue;
+                  q.collide(probe, fake);
+                  if (hits) return false;
+                }
+              }
+              return true;
+            };
+            if (clear(pos, up) && clear(pos, ctr)) { best = pos; break; }
           }
           if (best) break;
         }
@@ -162,7 +179,7 @@ try {
         const st = await ev(async () => { const D = await import('/src/devLab.js'); return { n: D.LENS.uLensN.value, T: D.LENS.uLensT.value[0].toArray().map((x) => +x.toFixed(2)), P: D.LENS.uLensP.value[0].toArray().map((x) => +x.toFixed(2)), sun: D.LENS.uLensSun.value.toArray().map((x) => +x.toFixed(2)) }; });
         console.log('lens', JSON.stringify(st));
       }
-      const picked = await ev(() => window.__pick);
+      const picked = await ev((nohud) => { if (nohud) document.getElementById('ui').style.visibility = 'hidden'; return window.__pick; }, !!process.env.NOHUD);
       await shot('close-' + picked);
       // the same frame without caustics, to compare
       await ev(async () => {
@@ -173,10 +190,55 @@ try {
       });
       await page.waitForTimeout(400);
       await shot('close-' + picked + '-off');
-      await ev(() => { const s = window.mr.game.raceStage; s._caustics = s._causticsOn; });
+      await ev(() => { const s = window.mr.game.raceStage; s._caustics = s._causticsOn; document.getElementById('ui').style.visibility = ''; });
     }
   }
-  if (what !== 'studio' && what !== 'close') {
+  if (what === 'pen') {
+    // the marbles waiting in the start pen, seen from their shadow side
+    await ev(async (seed) => {
+      const { game } = window.mr;
+      const { fromSkin } = await import('/src/marbles/catalog.js');
+      const p = game.store.addProfile('Leo', '#2ec4f1');
+      const skins = (window.__SK || 'swirl,catseye,ink,glitterglobe,clearie,shells,opal,snowglobe').split(',');
+      const picks = skins.map((s, i) => fromSkin(s, { name: s }, i + 2));
+      for (const d of picks) game.store.addMarble(p, d);
+      game.store.setSetting('camera', 'tv');
+      const t = game.store.addTrack(p, { id: 't1', seed, name: 'Test', owner: 'Leo', length: 'medium', created: Date.now(), best: null });
+      game.startRace({ profile: p, track: t, picked: picks, count: picks.length, length: 'medium', scene: window.__SCENE || undefined, theme: window.__THEME || undefined });
+    }, seed);
+    await page.waitForFunction(() => window.mr.game.raceStage?.ready, null, { timeout: 30000 });
+    await page.waitForTimeout(+(process.env.WAIT || 2500));
+    for (const [k, az, el, dist] of [[0, 0, 0.62, 1], [1, 0.5, 0.55, 1], [2, -0.5, 0.55, 1], [3, 0, 0.8, 1.3]]) {
+      const info = await ev(async (a) => {
+        const [az, el, dm, nohud] = a;
+        const s = window.mr.game.raceStage;
+        s.speed = 0;
+        if (!s.director._upd) s.director._upd = s.director.update;
+        s.director.update = () => {};
+        s.cutCheck = 1e9; s.blocked = false; s.cutAmt = 0;
+        if (nohud) document.getElementById('ui').style.visibility = 'hidden';
+        const L = s.env.sunDir;
+        const bs = s.views.map((v) => v.racer.ball);
+        const c = { x: 0, y: 0, z: 0 };
+        for (const b of bs) { c.x += b.px / bs.length; c.y += b.py / bs.length; c.z += b.pz / bs.length; }
+        let spread = 0;
+        for (const b of bs) spread = Math.max(spread, Math.hypot(b.px - c.x, b.pz - c.z));
+        const h = Math.hypot(L.x, L.z) || 1;
+        const base = Math.atan2(-L.z / h, -L.x / h) + az;
+        const D = (2.6 + spread * 1.3) * dm;
+        const cam = s.camera;
+        const R = bs[0].r;
+        const lx = c.x - (L.x / h) * R * 1.1, lz = c.z - (L.z / h) * R * 1.1;
+        cam.position.set(lx + Math.cos(base) * Math.cos(el) * D, c.y + Math.sin(el) * D, lz + Math.sin(base) * Math.cos(el) * D);
+        cam.lookAt(lx, c.y - R * 0.6, lz);
+        return { spread: +spread.toFixed(2), n: bs.length };
+      }, [az, el, dist, !!process.env.NOHUD]);
+      console.log('pen', k, JSON.stringify(info));
+      await page.waitForTimeout(500);
+      await shot('pen' + k);
+    }
+  }
+  if (what !== 'studio' && what !== 'close' && what !== 'pen') {
     await ev(async (seed) => {
       const { game } = window.mr;
       document.getElementById('ui').style.display = '';
