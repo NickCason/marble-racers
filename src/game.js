@@ -9,6 +9,7 @@ import { RaceStage } from './stage/raceStage.js';
 import { Sound, Announcer } from './audio/audio.js';
 import { chipFor } from './marbles/thumbs.js';
 import { SCENES, SCENE_ORDER } from './render/env.js';
+import { defaultScene } from './scenes.js';
 import { TRACK_THEMES, THEME_ORDER } from './render/themes.js';
 import { SKINS, fromSkin, randomMarble } from './marbles/catalog.js';
 import { marbleName } from './names/marbleNames.js';
@@ -97,21 +98,35 @@ export class Game {
   }
 
   // ------------------------------------------------------------ tracks
+  // a new track, made and test-raced off the main thread. The promise
+  // carries the first design's seed (.seed), and .onTry(fn) hears each
+  // design as it goes in for its test run
   buildTrack(seed, opts) {
-    return new Promise((resolve) => {
+    const tries = [];
+    let listener = null;
+    const promise = new Promise((resolve) => {
       const id = ++this.jobId;
       try {
         if (!this.worker) {
           this.worker = new Worker(new URL('./track/trackWorker.js', import.meta.url), { type: 'module' });
           this.worker.onmessage = (e) => {
             const job = this.jobs.get(e.data.id);
-            if (job) {
-              this.jobs.delete(e.data.id);
-              job(e.data);
+            if (!job) return;
+            if (e.data.progress) {
+              job.progress(e.data);
+              return;
             }
+            this.jobs.delete(e.data.id);
+            job.resolve(e.data);
           };
         }
-        this.jobs.set(id, resolve);
+        this.jobs.set(id, {
+          resolve,
+          progress: (m) => {
+            tries.push(m);
+            if (listener) listener(m);
+          },
+        });
         this.worker.postMessage({ id, seed, opts });
       } catch (err) {
         // no workers: build here (blocks for a moment)
@@ -121,6 +136,13 @@ export class Game {
         });
       }
     });
+    promise.seed = String(seed);
+    promise.opts = opts;
+    promise.onTry = (fn) => {
+      listener = fn;
+      for (const m of tries) fn(m);
+    };
+    return promise;
   }
 
   newTrackRecord(profile, built, length) {
@@ -328,34 +350,10 @@ export class Game {
 
   // their very own track, then straight into the first race
   async firstTrack(p, def) {
-    const pending = p._pendingTrack || this.buildTrack(randomSeed(), { racers: 12, length: 'medium' });
-    const fill = h('div', { class: 'fill' });
-    const lab = h('div', { class: 'trackname' }, '…');
-    const scr = h(
-      'div',
-      { class: 'screen' },
-      h('div', { class: 'building plastic green panel' }, h('h2', null, `Building ${p.name}'s track`), h('div', { class: 'lane' }, fill, h('div', { class: 'roll' })), lab),
-    );
-    this.showScreen(scr);
-    this.studio.single(def, { color: 0x21b573 });
-    let f = 0;
-    const tick = setInterval(() => {
-      f = Math.min(92, f + 7 + Math.random() * 6);
-      fill.style.width = f + '%';
-    }, 260);
-    const built = await pending;
-    clearInterval(tick);
-    fill.style.width = '100%';
+    const job = p._pendingTrack || this.buildTrack(randomSeed(), { racers: 12, length: 'medium' });
     delete p._pendingTrack;
-    if (!built.ok) {
-      lab.textContent = 'Trying another design…';
-      p._pendingTrack = this.buildTrack(randomSeed(), { racers: 12, length: 'medium' });
-      return this.firstTrack(p, def);
-    }
-    const rec = store.addTrack(p, this.newTrackRecord(p, built, 'medium'));
-    lab.textContent = rec.name;
-    this.announcer.say(`${p.name}'s track is ready! It's called ${rec.name}.`, 2);
-    setTimeout(() => this.startRace({ profile: p, track: rec, picked: [def], count: store.settings.racers || 12, first: true }), 1700);
+    this.announcer.say(`Let's build ${p.name}'s very own track!`, 2);
+    this.startRace({ profile: p, job, picked: [def], count: store.settings.racers || 12, length: 'medium', first: true });
   }
 
   // ------------------------------------------------------------ home
@@ -594,24 +592,10 @@ export class Game {
   }
 
   // ------------------------------------------------------------ race
+  // A track you know prints itself before the race; a brand-new one is
+  // built in front of you while it is test-raced (render/trackBuild.js).
   async startRace(o) {
     const p = o.profile;
-    let track = o.track;
-    if (!track) {
-      // make one first
-      const fill = h('div', { class: 'fill' });
-      this.showScreen(h('div', { class: 'screen' }, h('div', { class: 'building plastic green panel' }, h('h2', null, 'Building a new track'), h('div', { class: 'lane' }, fill, h('div', { class: 'roll' })))));
-      let f = 0;
-      const tick = setInterval(() => {
-        f = Math.min(92, f + 8 + Math.random() * 7);
-        fill.style.width = f + '%';
-      }, 240);
-      let built = await this.buildTrack(randomSeed(), { racers: Math.max(12, o.count), length: o.length || 'medium' });
-      if (!built.ok) built = await this.buildTrack(randomSeed(), { racers: Math.max(12, o.count), length: o.length || 'medium' });
-      clearInterval(tick);
-      if (!built.ok) return this.home();
-      track = store.addTrack(p, this.newTrackRecord(p, built, o.length || 'medium'));
-    }
     // the field: picked marbles + random fill
     const defs = o.picked.map((d) => d);
     const names = new Set(defs.map((d) => d.name));
@@ -625,9 +609,7 @@ export class Game {
     const mine = new Set(o.picked.map((d) => d.id));
     const owners = new Map();
     for (const x of store.allMarbles()) owners.set(x.def.id, x.owner.name);
-    const cfg = {
-      seed: track.seed,
-      length: track.length,
+    const base = {
       laps: o.laps || 1,
       scene: o.scene || null,
       theme: o.theme || null,
@@ -635,13 +617,84 @@ export class Game {
       mine,
       owners,
       ownerName: o.first ? p.name : null,
-      onDone: (results) => this.results(results, o, track),
       onQuit: () => this.home(),
     };
-    this.app.setStage(null);
-    const stage = new RaceStage(this, cfg);
-    this.app.setStage(stage);
-    this.raceStage = stage;
+    if (o.track) {
+      const track = o.track;
+      this._raceStage({ ...base, seed: track.seed, length: track.length, build: { mode: 'print' }, onDone: (results) => this.results(results, o, track) });
+      return;
+    }
+    const length = o.length || 'medium';
+    const job = o.job || this.buildTrack(randomSeed(), { racers: Math.max(12, o.count), length });
+    this._raceNewTrack(o, base, job, length);
+  }
+
+  // swap: the stage on screen stays there until the new one is ready
+  _raceStage(cfg, swap = false) {
+    if (!swap) {
+      this.app.setStage(null);
+      const stage = new RaceStage(this, cfg);
+      this.app.setStage(stage);
+      this.raceStage = stage;
+      return stage;
+    }
+    return new RaceStage(this, {
+      ...cfg,
+      quiet: true,
+      onReady: (st) => {
+        if (st.disposed) return;
+        this.app.setStage(st);
+        this.raceStage = st;
+      },
+    });
+  }
+
+  // a brand-new track: each design builds as a hologram while it goes in for
+  // its test run; one that fails glitches away and the next one builds; the
+  // one that passes turns solid and the race starts on it
+  _raceNewTrack(o, base, job, length, attempt = 0) {
+    const p = o.profile;
+    let rec = null;
+    let showing = job.seed;
+    let validated = false;
+    // the place stays the same from one design to the next
+    const scene = base.scene || defaultScene(job.seed);
+    const cfgFor = (seed, fast) => ({
+      ...base,
+      scene,
+      seed,
+      length,
+      build: { mode: 'search', fast, validated },
+      onDone: (results) => this.results(results, o, rec),
+    });
+    let stage = this._raceStage(cfgFor(showing, false));
+    const show = (seed) => {
+      if (seed === showing) return;
+      showing = seed;
+      const old = stage;
+      old.buildFail(() => {
+        if (old !== stage) return;
+        // one still getting ready never comes on screen
+        if (this.app.stage !== old) old.dispose();
+        stage = this._raceStage(cfgFor(showing, true), true);
+      });
+    };
+    job.onTry((m) => show(m.seed));
+    job.then((built) => {
+      if (stage.disposed && this.raceStage !== stage) return;
+      if (!built.ok) {
+        // nothing passed: one more go with a fresh design
+        if (attempt < 1) {
+          const job2 = this.buildTrack(randomSeed(), job.opts);
+          stage.buildFail(() => this._raceNewTrack(o, { ...base, scene }, job2, length, attempt + 1));
+        } else this.home();
+        return;
+      }
+      rec = store.addTrack(p, this.newTrackRecord(p, built, length));
+      validated = true;
+      if (built.seed === showing) stage.buildPass();
+      else show(built.seed);
+    });
   }
 
   // ------------------------------------------------------------ results

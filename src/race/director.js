@@ -71,11 +71,16 @@ export class Director {
   }
 
   // a fly-over of the whole track before the start
-  startIntro(dur = 6) {
+  // from: {pos, look} to carry on from (the build's camera) instead of cutting
+  startIntro(dur = 6, from = null) {
     const b = this.track.bounds;
     const c = new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2);
     const R = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2;
-    this.intro = { t: 0, dur, c, R };
+    this.intro = { t: 0, dur, c, R, from: !!from };
+    if (from) {
+      this.pos.copy(from.pos);
+      this.look.copy(from.look);
+    }
   }
 
   _bind() {
@@ -242,7 +247,7 @@ export class Director {
       this.wantPos.lerp(_w, e);
       this.wantLook.lerp(_v.set(s.px + s.tx * 2, s.py, s.pz + s.tz * 2), e);
     }
-    if (it.t === dt) {
+    if (it.t === dt && !it.from) {
       this.pos.copy(this.wantPos);
       this.look.copy(this.wantLook);
     }

@@ -213,7 +213,32 @@ export class TrackView {
   }
 
   build() {
+    // what each piece is drawn with (the build animation shows them one by
+    // one); then the extras (posts, finish, lift)
+    this.pieceObjs = new Map();
     for (const p of this.track.all) {
+      const n0 = this.group.children.length;
+      this._piece(p);
+      this.pieceObjs.set(p, this.group.children.slice(n0));
+    }
+    const n1 = this.group.children.length;
+    this.supports();
+    this.finish();
+    if (this.laps > 1 && this.track.lift) this.lift(this.track.lift);
+    this.extraObjs = this.group.children.slice(n1);
+    // textured surfaces follow a channel's path; everything else (bowls,
+    // boards, posts) takes the projected version. And every plain material
+    // learns the hologram (cutaways, the build), like the rest
+    this.group.traverse((o) => {
+      const m = o.material;
+      if (!m || Array.isArray(m)) return;
+      if (m.userData && m.userData.tri && !(o.geometry && o.geometry.userData.pathUv)) o.material = m.userData.tri;
+      else if ((m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) && !Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')) withCutaway(m);
+    });
+  }
+
+  _piece(p) {
+    {
       if (p.type === 'channel') this.channel(p);
       else if (p.type === 'revolution') this.revolution(p);
       else if (p.type === 'plinko') this.plinko(p);
@@ -224,15 +249,6 @@ export class TrackView {
       else if (p.type === 'paddles') this.paddles(p);
       else if (p.type === 'pendulum') this.pendulum(p);
     }
-    this.supports();
-    this.finish();
-    if (this.laps > 1 && this.track.lift) this.lift(this.track.lift);
-    // textured surfaces follow a channel's path; everything else (bowls,
-    // boards, posts) takes the projected version
-    this.group.traverse((o) => {
-      const m = o.material;
-      if (m && m.userData && m.userData.tri && !(o.geometry && o.geometry.userData.pathUv)) o.material = m.userData.tri;
-    });
   }
 
   // The lap lift: a glass tube along its path, a lattice tower round the

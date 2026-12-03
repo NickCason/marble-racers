@@ -72,10 +72,11 @@ function featureAt(track, s) {
 }
 
 // Generate until a track passes (seed, seed~1, seed~2, ...).
-export function validTrack(seed, opts = {}, tries = 8) {
+export function validTrack(seed, opts = {}, tries = 8, onTry = null) {
   let last = null;
   for (let i = 0; i < tries; i++) {
     const s = i === 0 ? String(seed) : `${seed}~${i}`;
+    if (onTry) onTry(s, i);
     const r = testRace(s, opts);
     if (r.ok) return { seed: s, result: r, tries: i + 1 };
     last = r;

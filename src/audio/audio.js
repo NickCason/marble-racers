@@ -374,6 +374,102 @@ export class Sound {
     src.stop(now + 0.7);
   }
 
+  // ---- the track build (render/trackBuild.js): a soft blip for each
+  // candidate piece, higher as the build runs on; a glassy lock when the
+  // real piece settles; a shimmer rising as it all turns solid; a crackle
+  // when a design breaks up
+  holoBlip(f = 0) {
+    if (!this.ctx || !this.on) return;
+    const now = this.ctx.currentTime;
+    if (now - (this.lastBlip || 0) < 0.03) return;
+    this.lastBlip = now;
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    const base = 600 + f * 900 + Math.random() * 60;
+    o.frequency.setValueAtTime(base, now);
+    o.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.05);
+    const g = this.ctx.createGain();
+    this._env(g, 0.05, 0.003, 0.06, now);
+    o.connect(g);
+    g.connect(this.master);
+    o.start(now);
+    o.stop(now + 0.1);
+  }
+
+  holoLock(f = 0) {
+    if (!this.ctx || !this.on) return;
+    const now = this.ctx.currentTime;
+    const root = 392 * Math.pow(2, Math.round(f * 12) / 12);
+    for (const [d, mul] of [[0, 1], [0.045, 1.5]]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = root * mul;
+      const g = this.ctx.createGain();
+      this._env(g, 0.08, 0.004, 0.2, now + d);
+      o.connect(g);
+      g.connect(this.master);
+      o.start(now + d);
+      o.stop(now + d + 0.3);
+    }
+  }
+
+  materialize(dur = 2) {
+    if (!this.ctx || !this.on) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 3;
+    f.frequency.setValueAtTime(300, now);
+    f.frequency.exponentialRampToValueAtTime(4200, now + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.1, now + dur * 0.75);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.5);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.master);
+    src.start(now);
+    src.stop(now + dur + 0.6);
+    // a chord swelling under it, landing as the last piece turns solid
+    for (const m of [1, 1.26, 1.5, 2]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = 220 * m;
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(0.0001, now);
+      og.gain.exponentialRampToValueAtTime(0.028, now + dur);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + dur + 1.2);
+      o.connect(og);
+      og.connect(this.master);
+      o.start(now);
+      o.stop(now + dur + 1.3);
+    }
+  }
+
+  holoGlitch() {
+    if (!this.ctx || !this.on) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 7; i++) {
+      const t = now + i * 0.06 + Math.random() * 0.03;
+      const o = this.ctx.createOscillator();
+      o.type = 'square';
+      o.frequency.value = 120 + Math.random() * 900;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1800;
+      const g = this.ctx.createGain();
+      this._env(g, 0.05, 0.002, 0.04, t);
+      o.connect(lp);
+      lp.connect(g);
+      g.connect(this.master);
+      o.start(t);
+      o.stop(t + 0.08);
+    }
+  }
+
   pop() {
     if (!this.ctx || !this.on) return;
     const now = this.ctx.currentTime;

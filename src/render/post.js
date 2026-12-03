@@ -28,6 +28,7 @@ const GradeShader = {
     uContrast: { value: 1.09 },
     uVig: { value: 0.32 },
     uSplit: { value: 1 },
+    uDim: { value: 1 }, // the lights going down (the track build)
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -35,10 +36,10 @@ const GradeShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform vec2 uRes;
-    uniform float uSat, uContrast, uVig, uSplit;
+    uniform float uSat, uContrast, uVig, uSplit, uDim;
     varying vec2 vUv;
     void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 c = texture2D(tDiffuse, vUv).rgb * uDim;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       // richer colour, but greys stay grey
       c = max(mix(vec3(l), c, uSat), 0.0);
@@ -98,6 +99,7 @@ export class Post {
       this.composer.addPass(this.bloom);
     }
     this.grade = new ShaderPass(GradeShader);
+    this.grade.uniforms.uDim.value = this.dim ?? 1;
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
     this.setSize(this.w, this.h);
@@ -113,6 +115,11 @@ export class Post {
     this.grade.uniforms.uRes.value.set(w, h);
     // bloom at half resolution is plenty
     if (this.bloom) this.bloom.resolution.set((w * dpr) / 2, (h * dpr) / 2);
+  }
+
+  setDim(v) {
+    this.dim = v;
+    if (this.grade) this.grade.uniforms.uDim.value = v;
   }
 
   // frameMs: the app's smoothed frame time; drop a tier if it stays slow

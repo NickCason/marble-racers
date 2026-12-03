@@ -10,6 +10,7 @@ import { LENGTHS } from '../track/generator.js';
 import { World } from '../physics/world.js';
 import { generateTrack } from '../track/generator.js';
 import { TrackView, CUT } from '../render/trackView.js';
+import { TrackBuild } from '../render/trackBuild.js';
 import { updateCaustics, clearCaustics, withCaustics } from '../render/caustics.js';
 import { RescueDrones } from '../render/drone.js';
 import { Post } from '../render/post.js';
@@ -125,7 +126,10 @@ export class RaceStage {
     this.userFocused = false;
     this.focusOn(this.defaultFocus(), false);
     this.setCamera(game.store.settings.camera || 'tv', false);
-    this.director.startIntro(cfg.introDur ?? 6.5);
+    // the track builds itself first (render/trackBuild.js), then the fly-over
+    this.building = !!cfg.build;
+    if (this.building) this.phase = 'build';
+    else this.director.startIntro(cfg.introDur ?? 6.5);
     game.sound.unlock();
     this._raycast = new THREE.Raycaster();
     // every marble's program compiles in the background before the first
@@ -133,7 +137,7 @@ export class RaceStage {
     // and a long enough freeze makes the browser reset the GPU
     this.ready = false;
     this.disposed = false;
-    game.showScreen(h('div', { class: 'screen' }, h('div', { class: 'building plastic green panel' }, h('h2', null, 'Marbles to the start line'), h('div', { class: 'lane' }, h('div', { class: 'fill', style: { width: '100%' } }), h('div', { class: 'roll' })))));
+    if (!cfg.quiet) game.showScreen(h('div', { class: 'screen' }, h('div', { class: 'building plastic green panel' }, h('h2', null, this.building ? 'Getting the workshop ready' : 'Marbles to the start line'), h('div', { class: 'lane' }, h('div', { class: 'fill', style: { width: '100%' } }), h('div', { class: 'roll' })))));
     this.prepare().then(() => this.begin());
   }
 
@@ -151,6 +155,50 @@ export class RaceStage {
     if (this.disposed) return;
     const { game, cfg } = this;
     this.ready = true;
+    if (cfg.onReady) cfg.onReady(this);
+    if (this.building) return this._startBuild();
+    this._welcome();
+  }
+
+  // the track builds in front of you: a status line while it does
+  _startBuild() {
+    const { game, cfg } = this;
+    const status = h('div', { class: 'build-status' });
+    const title = h('div', { class: 'build-title' }, cfg.ownerName ? `${cfg.ownerName}'s new track` : cfg.build.mode === 'search' ? 'A brand-new track' : this.track.name);
+    game.showScreen(h('div', { class: 'screen build-screen' }, h('div', { class: 'build-card' }, title, status)));
+    const snd = game.sound;
+    for (const v of this.views) v.object.visible = false;
+    this.build = new TrackBuild(this.trackView, this.track, {
+      mode: cfg.build.mode,
+      fast: cfg.build.fast,
+      validated: cfg.build.validated ?? true,
+      onStatus: (t) => {
+        status.textContent = t;
+        status.classList.toggle('on', !!t);
+      },
+      sound: {
+        blip: (f) => snd.holoBlip && snd.holoBlip(f),
+        lock: (f) => snd.holoLock && snd.holoLock(f),
+        sweep: (d) => snd.materialize && snd.materialize(d),
+        glitch: () => snd.holoGlitch && snd.holoGlitch(),
+      },
+    });
+    this.camera.position.copy(this.build.camPos);
+  }
+
+  // the test run passed / failed (a brand-new track)
+  buildPass() {
+    if (this.build) this.build.pass();
+    else if (this.cfg.build) this.cfg.build.validated = true;
+  }
+
+  buildFail(onGone) {
+    if (this.build && !this.build.done) this.build.fail(onGone);
+    else onGone();
+  }
+
+  _welcome() {
+    const { game, cfg } = this;
     game.showScreen(this.hud.root);
     this.hud.showIntro(this.track.name, cfg.ownerName);
     const where = { beach: ' at the beach', snow: ' in the snow', space: ' in outer space', candy: ' in Candy Land', desert: ' in the desert' }[this.sceneKind] || '';
@@ -329,7 +377,7 @@ export class RaceStage {
     this.phaseT += dt;
     if (this.director.pen && this.race.t > (this.penUntil ?? 0)) this.director.pen = null;
     // physics (fixed steps; speed changes how much race time a frame gets)
-    if (this.phase !== 'intro') {
+    if (this.phase !== 'intro' && this.phase !== 'build') {
       this.acc += dt * this.speed;
       const w = this.world;
       let n = 0;
@@ -348,7 +396,31 @@ export class RaceStage {
       }
       this._eventSounds(dt);
     }
-    if (this.phase === 'intro') {
+    if (this.phase === 'build') {
+      const w = this.world;
+      for (let i = 0; i < Math.round(dt / w.dt); i++) w.step();
+      const b = this.build;
+      if (b) {
+        b.update(dt);
+        this.camera.position.copy(b.camPos);
+        this.camera.lookAt(b.camLook);
+        // the lights down while it builds, holograms shining through
+        if (this.post) this.post.setDim(b.dim);
+        CUT.uHoloBoost.value = 1.1 / Math.sqrt(Math.max(0.2, b.dim));
+        // the marbles appear as the solid front passes them
+        const y = CUT.uBuildY.value;
+        for (const v of this.views) if (!v.object.visible && (b.done || (CUT.uBuildOn.value > 0 && b.state === 'sweep' && v.racer.ball.py > y))) v.object.visible = true;
+        if (b.done) {
+          if (this.post) this.post.setDim(1);
+          CUT.uHoloBoost.value = 1;
+          for (const v of this.views) v.object.visible = true;
+          this.phase = 'intro';
+          this.phaseT = 0;
+          this.director.startIntro(this.cfg.introDur ?? 4.2, { pos: this.camera.position, look: b.camLook });
+          this._welcome();
+        }
+      }
+    } else if (this.phase === 'intro') {
       // marbles settle on the grid while the camera flies
       const w = this.world;
       for (let i = 0; i < Math.round(dt / w.dt); i++) w.step();
@@ -412,10 +484,10 @@ export class RaceStage {
     // camera + sun shadow box
     this.director.liftRider = this.focus && this.focus.ride ? this.focus : null;
     const pack = this._pack();
-    this.director.update(dt, pack);
+    if (this.phase !== 'build') this.director.update(dt, pack);
     // a see-through window in track that blocks the watched marble - only
     // while it really is blocked (checked a few times a second)
-    const canCut = this.phase !== 'intro' && this.focus && !this.director.hold && this.director.mode !== 'pov';
+    const canCut = this.phase !== 'intro' && this.phase !== 'build' && this.focus && !this.director.hold && this.director.mode !== 'pov';
     this.cutCheck -= dt;
     if (canCut && this.cutCheck <= 0) {
       this.cutCheck = 0.15;
@@ -432,7 +504,8 @@ export class RaceStage {
       CUT.uCutTarget.value.set(c.x, c.y, c.z, Math.min(2.5, (pack ? pack.r * 0.6 : 0.8) + 0.5));
     }
     const tgt = this.focus ? _v.set(this.focus.ball.px, this.focus.ball.py, this.focus.ball.pz) : this.director.look;
-    this.env.follow(this.phase === 'intro' ? this.director.look : tgt, this.director.mode === 'free' || this.phase === 'intro' ? 46 : 24);
+    if (this.phase === 'build') this.env.follow(this.build ? this.build.center : tgt, this.build ? this.build.R + 6 : 46);
+    else this.env.follow(this.phase === 'intro' ? this.director.look : tgt, this.director.mode === 'free' || this.phase === 'intro' ? 46 : 24);
     this.hud.update(dt);
     this._rollSound();
   }
@@ -680,12 +753,14 @@ export class RaceStage {
     if (!this.post) {
       this.post = new Post(r, this.scene, this.camera);
       this.post.setSize(this.app.width, this.app.height);
+      if (this.build && !this.build.done) this.post.setDim(this.build.dim);
     }
     this.post.render(this.app.frameMs);
   }
 
   dispose() {
     this.disposed = true;
+    if (this.build) this.build.dispose();
     if (this.post) this.post.dispose();
     CUT.uCutOn.value = 0;
     clearCaustics();
