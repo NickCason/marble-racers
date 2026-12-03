@@ -173,19 +173,26 @@ export class Environment {
     const envScene = new THREE.Scene();
     const ground = new THREE.Color(groundColor ?? this.cfg.ground);
     if (studio) {
-      // gradient backdrop: deep navy above, soft grey floor
-      envScene.add(
-        new THREE.Mesh(
-          new THREE.SphereGeometry(500, 48, 24),
-          new THREE.ShaderMaterial({
-            side: THREE.BackSide,
-            depthWrite: false,
-            uniforms: { uTop: { value: new THREE.Color(0x1b2142) }, uMid: { value: new THREE.Color(0x6d7898) }, uLow: { value: ground } },
-            vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-            fragmentShader: 'uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uLow; varying vec3 vD; void main(){ float y = vD.y; vec3 c = y > 0.0 ? mix(uMid, uTop, pow(y, 0.6)) : mix(uMid, uLow, 1.0 - smoothstep(-0.25, 0.0, y)); gl_FragColor = vec4(c, 1.0); }',
-          }),
-        ),
+      // the same sky the menus show and the felt below it, so chrome and
+      // gold mirror the world they sit in (a dark studio backdrop made them
+      // look like dull green-and-black balls under a bright sky)
+      envScene.add(new THREE.Mesh(this.sky.geometry, this.skyMat));
+      // the floor darkens toward straight down and fades into a bright
+      // hazy horizon: the dark-floor / bright-horizon line is what makes a
+      // mirror ball read as chrome rather than as a green-bottomed ball
+      const fIn = ground.clone().lerp(new THREE.Color(0x4a5560), 0.35).multiplyScalar(0.45);
+      const fOut = ground.clone().multiplyScalar(0.8).lerp(new THREE.Color(this.cfg.horizon), 0.6);
+      const floor = new THREE.Mesh(
+        new THREE.CircleGeometry(400, 48),
+        new THREE.ShaderMaterial({
+          uniforms: { uIn: { value: fIn }, uOut: { value: fOut } },
+          vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+          fragmentShader: 'uniform vec3 uIn; uniform vec3 uOut; varying vec2 vP; void main(){ float r = length(vP) / 400.0; gl_FragColor = vec4(mix(uIn, uOut, smoothstep(0.02, 0.9, sqrt(r))), 1.0); }',
+        }),
       );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -4;
+      envScene.add(floor);
       // softboxes: key (front left, high), fill (right), top, two rims
       const box = (w, h, az, el, I, d = 60) => {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1).multiplyScalar(I), side: THREE.DoubleSide }));

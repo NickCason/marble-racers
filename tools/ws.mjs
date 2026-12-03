@@ -5,7 +5,7 @@ const URL0 = process.env.URL || `http://localhost:${process.env.PORT || 5270}/`;
 const phone = process.env.PHONE;
 const dog = setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 120000);
 const browser = await chromium.launch({ args: ['--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'] });
-const ctx = await browser.newContext(phone ? { ...devices[phone] } : { viewport: { width: +W, height: +H }, deviceScaleFactor: 1 });
+const ctx = await browser.newContext(phone ? { ...devices[phone] } : { viewport: { width: +W, height: +H }, deviceScaleFactor: +(process.env.DPR || 1) });
 const page = await ctx.newPage();
 const logs = [];
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message));

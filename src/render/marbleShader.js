@@ -620,13 +620,24 @@ vec4 inside(vec3 q) {
     float s = sin(q.x * 3.0 + fbm2(q * 1.5 + vec3(0.0, t * 0.1, 0.0) + uSeed) * 3.0);
     float sheet = sst(0.6, 0.98, s) * sst(0.95, 0.25, abs(q.y)) * sst(0.98, 0.7, length(q));
     return vec4(mix(uC[0], uC[1], q.y * 0.5 + 0.5) * 1.6, sheet * 40.0 * dens);
-  } else if (id == 12) { // snow globe
+  } else if (id == 12) { // snow globe: a little pine tree in falling snow
     vec3 sp = (q + vec3(0.0, t * 0.08, 0.0)) * 9.0;
     vec3 h = hash33(floor(sp) + uSeed);
     float d = length(fract(sp) - 0.5 - (h.yzx - 0.5) * 0.5);
     float flake = step(0.7, h.x) * sst(0.08, 0.03, d);
     float ground = sst(-0.45, -0.55, q.y + gnoise(q * 3.0) * 0.06);
-    return vec4(mix(vec3(1.6), uC[0], ground), flake * 60.0 * dens + ground * 40.0);
+    // the tree: three stacked cones on a trunk, a gold star on top
+    float rq = length(q.xz);
+    float ty = q.y + 0.47;
+    float tiers = max(max(0.3 * (1.0 - (ty - 0.08) / 0.32), 0.24 * (1.0 - (ty - 0.26) / 0.28)), 0.17 * (1.0 - (ty - 0.42) / 0.26));
+    float tree = step(rq, tiers) * step(0.08, ty) * step(ty, 0.68);
+    float trunk = step(rq, 0.05) * step(0.0, ty) * step(ty, 0.1);
+    float star = sst(0.07, 0.04, length(q - vec3(0.0, 0.25, 0.0)));
+    vec3 c = mix(vec3(1.6), uC[0], ground);
+    c = mix(c, vec3(0.08, 0.5, 0.2) * (0.7 + 0.5 * fract(ty * 9.0)), tree);
+    c = mix(c, vec3(0.45, 0.25, 0.1), trunk);
+    c = mix(c, vec3(2.2, 1.7, 0.4), star);
+    return vec4(c, flake * 60.0 * dens + ground * 40.0 + (tree + trunk) * 90.0 + star * 120.0);
   } else if (id == 13) { // double helix
     float a = q.y * (4.0 + sc) + t * 0.5;
     vec2 c1 = vec2(cos(a), sin(a)) * 0.35;
@@ -641,8 +652,10 @@ vec4 inside(vec3 q) {
     return vec4(mix(uC[0], uC[1], sst(0.1, 0.5, n)), s * 5.0 * dens);
   } else if (id == 15) { // rainbow shells
     float r = length(q);
-    float shell = 1.0 - sst(0.06, 0.16, abs(fract(r * (2.0 + sc)) - 0.5));
-    return vec4(hsv2rgb(vec3(fract(r * 1.5 + uSeed * 0.1), 0.9, 1.0)), shell * 22.0 * dens * sst(0.98, 0.85, r));
+    // thin nested shells, each its own colour; the outer ones thinner so
+    // the inner ones show through
+    float shell = 1.0 - sst(0.05, 0.13, abs(fract(r * (2.0 + sc)) - 0.5));
+    return vec4(hsv2rgb(vec3(fract(r * 1.5 + uSeed * 0.1), 1.0, 1.0)) * 1.3, shell * 34.0 * dens * sst(0.97, 0.6, r));
   }
   return vec4(0.0);
 }
@@ -742,8 +755,17 @@ vec3 shadeGlass(vec3 rdW, vec3 nW, vec3 nL, vec3 rdL, float edgeLod) {
   }
   behind *= Tc * tint;
   vec3 col = acc + T * behind;
-  col = mix(col, tint * (lit + 0.2) * 0.9, frost * 0.45);
-  col += uGlowCol * uFin2.y * 0.6 * (1.0 - T * 0.5);
+  // frosted glass scatters the light inside it: soft, brighter on the side
+  // the sun is on, so it still looks round
+  float wrap = 0.5 + 0.5 * dot(nW, uSunDir);
+  vec3 frostCol = tint * (env(nW, uEnvLod) * 0.55 + uSunCol * (0.2 + 0.8 * wrap) * 0.7 * (0.3 + 0.7 * uLight));
+  col = mix(col, frostCol + acc * 0.6, frost * 0.6);
+  // glow: light from deep inside, strongest where the view passes the
+  // middle, in the marble's own colour (a flat wash over everything made
+  // dark galaxy and lava glass look milky)
+  float dMid = length(p0 - rd * dot(p0, rd));
+  float core = 1.0 - smoothstep(0.0, 0.95, dMid);
+  col += mix(uC[0], uGlowCol, 0.5) * uFin2.y * (0.06 + 0.55 * core * core);
   vec3 h = reflect(rdW, nW);
   float spec = pow(clamp(dot(h, uSunDir), 0.0, 1.0), mix(900.0, 60.0, frost)) * mix(14.0, 1.5, frost) + pow(clamp(dot(h, uSunDir), 0.0, 1.0), 60.0) * 0.25;
   // glass shows its light sources clearly: lift the reflection a little

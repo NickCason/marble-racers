@@ -57,6 +57,7 @@ export function showroom(qs) {
   const random = qs.has('random');
   const cols = +(qs.get('cols') || 5);
   const gap = 1.35;
+  const rowGap = gap * +(qs.get('rowgap') || 1.1);
   const views = [];
   which.forEach((style, i) => {
     const def = random ? randomMarble('show' + i) : fromSkin(style, { size: 'std' }, 7 + i);
@@ -64,7 +65,7 @@ export function showroom(qs) {
     v.setRadius(0.5);
     const row = Math.floor(i / cols), col = i % cols;
     const n = Math.min(cols, which.length);
-    v.object.position.set((col - (n - 1) / 2) * gap, 0.5, row * gap * 1.1);
+    v.object.position.set((col - (n - 1) / 2) * gap, 0.5, row * rowGap);
     scene.add(v.object);
     // name plate
     const c = document.createElement('canvas');
@@ -85,8 +86,8 @@ export function showroom(qs) {
   });
   const rows = Math.ceil(which.length / cols);
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0.4, ((rows - 1) * gap * 1.1) / 2);
-  camera.position.set(0, 4.2 + rows * 0.9, ((rows - 1) * gap * 1.1) / 2 + 3.2 + rows * 1.35);
+  controls.target.set(0, 0.4, ((rows - 1) * rowGap) / 2);
+  camera.position.set(0, 4.2 + rows * 0.9, ((rows - 1) * rowGap) / 2 + 3.2 + rows * 1.35);
   controls.update();
   env.follow(controls.target, 8);
 

@@ -11,6 +11,9 @@ import { OutputShader } from 'three/examples/jsm/shaders/OutputShader.js';
 
 const SIZE = 128;
 
+// patterns drawn on the marble's front (+z), turned to face the camera
+const FACES = new Set(['eyeball', 'face', 'panda']);
+
 export class Thumbs {
   constructor(renderer) {
     this.renderer = renderer;
@@ -61,7 +64,9 @@ export class Thumbs {
     this._setup();
     const v = new MarbleView(def, this.env, { shadow: false });
     v.setRadius(0.5);
-    v.mesh.rotation.set(0.45, 0.6 + (def.seed || 0) * 0.37, 0.2);
+    // faces look at you; everything else at a jaunty angle
+    if (def.type === 'opaque' && FACES.has(def.pat?.id)) v.mesh.rotation.set(-0.23, -0.15, 0);
+    else v.mesh.rotation.set(0.45, 0.6 + (def.seed || 0) * 0.37, 0.2);
     v.tick(3.0, 2);
     this.scene.add(v.object);
     const r = this.renderer;
