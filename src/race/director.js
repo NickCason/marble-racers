@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _pt = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1 };
 
@@ -189,8 +190,11 @@ export class Director {
 
   _applyFov(dt) {
     this.fov += (this.wantFov - this.fov) * (1 - Math.exp(-dt * 3));
-    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
-      this.camera.fov = this.fov;
+    let f = this.fov;
+    const a = this.camera.aspect;
+    if (a < 1) f = Math.min(88, (2 * Math.atan(Math.tan((f * Math.PI) / 360) / Math.pow(a, 0.75)) * 180) / Math.PI);
+    if (Math.abs(this.camera.fov - f) > 0.01) {
+      this.camera.fov = f;
       this.camera.updateProjectionMatrix();
     }
   }
@@ -297,6 +301,16 @@ export class Director {
       this.wantPos.set(p.x + Math.sin(yaw) * shot.dist, p.y + shot.h, p.z + Math.cos(yaw) * shot.dist);
       this.wantLook.set(p.x + v.x * 2, p.y, p.z + v.z * 2);
       this.wantFov = 50;
+    } else if (shot.kind === 'pack') {
+      // frame the watched marble and its neighbours from behind and above
+      const c = pack && pack.n > 1 ? pack.c : p;
+      const v = this.vel;
+      const yaw = Math.atan2(v.x, v.z) + Math.PI + shot.side;
+      const rad = Math.min(3.5, pack ? pack.r : 2);
+      const d = Math.min(9, Math.max(4.5, rad * 1.7 + 2.6));
+      this.wantPos.set(c.x + Math.sin(yaw) * d, c.y + shot.h + rad * 0.5, c.z + Math.cos(yaw) * d);
+      this.wantLook.set(c.x * 0.6 + p.x * 0.4, c.y * 0.6 + p.y * 0.4, c.z * 0.6 + p.z * 0.4);
+      this.wantFov = 52;
     } else if (shot.kind === 'crane') {
       // high, looking down at the target and the marbles near it
       const c = pack && pack.n > 1 ? pack.c : p;
@@ -306,45 +320,83 @@ export class Director {
     }
   }
 
+  // is the straight line from a to b clear of track? (probe it like a marble)
+  _clear(a, b) {
+    const d = _v.subVectors(b, a);
+    const L = d.length();
+    const n = Math.ceil(L / 0.8);
+    for (let i = 1; i < n - 1; i++) {
+      const f = i / n;
+      _probe.px = a.x + d.x * f;
+      _probe.py = a.y + d.y * f;
+      _probe.pz = a.z + d.z * f;
+      _hits.n = 0;
+      for (const q of this.world.piecesNear(_probe.px, _probe.py, _probe.pz)) {
+        if (q.type === 'gap' || q.material === 'glass') continue;
+        q.collide(_probe, _fake);
+        if (_hits.n) return false;
+      }
+    }
+    return true;
+  }
+
   _cut(r, pack) {
     const tr = this.track;
-    const kinds = [];
     const feat = r.feature;
-    if (feat && feat !== 'FINISH' && (!this.shot || this.shot.label !== feat)) kinds.push('feature', 'feature');
-    kinds.push('trackside', 'trackside', 'chase', 'crane');
-    const kind = kinds[Math.floor(this._rand() * kinds.length)];
-    const p = this._tpos(r, _w);
+    const w = { chase: 4, pack: 4, crane: 1.5, trackside: 1.2, feature: feat && feat !== 'FINISH' && (!this.shot || this.shot.label !== feat) ? 3 : 0 };
+    let tot = 0;
+    for (const k in w) tot += w[k];
+    let x = this._rand() * tot;
+    let kind = 'chase';
+    for (const k in w) {
+      x -= w[k];
+      if (x <= 0) { kind = k; break; }
+    }
+    const p = this._tpos(r, _w).clone();
     const shot = { kind, label: feat, max: 5 + this._rand() * 3, pos: new THREE.Vector3(), s: r.progress, ease: 5, side: 0, dist: 5, h: 2.5, ox: 0, oz: 0 };
     if (kind === 'trackside' || kind === 'feature') {
-      // a camera post ahead of the marble, off to one side, a bit above
-      const ahead = kind === 'feature' ? 4 : 7 + this._rand() * 8;
-      const s = Math.min(tr.length - 1, r.progress + ahead);
-      tr.pointAt(s, _pt);
-      const side = this._rand() < 0.5 ? -1 : 1;
-      const hx = _pt.dz, hz = -_pt.dx; // horizontal perpendicular
-      const hl = Math.hypot(hx, hz) || 1;
-      const off = kind === 'feature' ? 7 : 4.5 + this._rand() * 3;
-      shot.pos.set(_pt.x + (hx / hl) * side * off, _pt.y + 2 + this._rand() * 3.5, _pt.z + (hz / hl) * side * off);
-      if (kind === 'feature') shot.pos.y += 3;
-      shot.s = s;
-      shot.ease = 50; // posts don't drift: cut straight there
-      this.snap = true;
-    } else if (kind === 'chase') {
-      shot.side = (this._rand() - 0.5) * 1.2;
-      shot.dist = 4 + this._rand() * 3;
-      shot.h = 1.5 + this._rand() * 2;
+      // a camera post ahead of the marble, off to one side and up high
+      // enough to see into the channel; only if nothing blocks the view
+      let ok = false;
+      for (let tryN = 0; tryN < 5 && !ok; tryN++) {
+        const ahead = kind === 'feature' ? 3 + this._rand() * 3 : 6 + this._rand() * 7;
+        const s = Math.min(tr.length - 1, r.progress + ahead);
+        tr.pointAt(s, _pt);
+        const side = this._rand() < 0.5 ? -1 : 1;
+        const hx = _pt.dz, hz = -_pt.dx;
+        const hl = Math.hypot(hx, hz) || 1;
+        const off = kind === 'feature' ? 5 + this._rand() * 2 : 3.5 + this._rand() * 2.5;
+        const up = kind === 'feature' ? 5 + this._rand() * 3 : 3 + this._rand() * 3;
+        shot.pos.set(_pt.x + (hx / hl) * side * off, _pt.y + up, _pt.z + (hz / hl) * side * off);
+        shot.s = s;
+        ok = this._clear(shot.pos, p) && this._clear(shot.pos, _v2.set(_pt.x, _pt.y + 0.5, _pt.z));
+      }
+      if (!ok) shot.kind = kind = 'pack';
+      else {
+        shot.ease = 50; // posts don't drift: cut straight there
+        this.snap = true;
+      }
+    }
+    if (kind === 'chase') {
+      shot.side = (this._rand() - 0.5) * 0.9;
+      shot.dist = 4 + this._rand() * 2.5;
+      shot.h = 1.8 + this._rand() * 1.6;
       shot.ease = 3;
-    } else {
+    } else if (kind === 'pack') {
+      // behind and above the marbles around the one we're watching
+      shot.side = (this._rand() - 0.5) * 1.4;
+      shot.h = 2.6 + this._rand() * 2;
+      shot.ease = 2.6;
+    } else if (kind === 'crane') {
       const a = this._rand() * Math.PI * 2;
-      shot.ox = Math.sin(a) * 5;
-      shot.oz = Math.cos(a) * 5;
+      shot.ox = Math.sin(a) * 4;
+      shot.oz = Math.cos(a) * 4;
       shot.h = 10 + this._rand() * 5;
       shot.ease = 2.5;
     }
     this.shot = shot;
     this.shotT = 0;
     this.cutCooldown = 2.2;
-    void p;
   }
 }
 

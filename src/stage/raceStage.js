@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Environment } from '../render/env.js';
 import { World } from '../physics/world.js';
 import { generateTrack } from '../track/generator.js';
-import { TrackView } from '../render/trackView.js';
+import { TrackView, CUT } from '../render/trackView.js';
 import { MarbleView } from '../render/marbleView.js';
 import { Race } from '../race/race.js';
 import { Director } from '../race/director.js';
@@ -55,6 +55,7 @@ export class RaceStage {
     });
     this.mine = cfg.mine || new Set();
     this.director = new Director(this.camera, app.canvas, this.track, this.world);
+    this.paused = false;
     this.hud = new Hud(game, this.race, {
       mine: this.mine,
       camera: game.store.settings.camera || 'tv',
@@ -63,6 +64,7 @@ export class RaceStage {
       onCamera: (m) => this.setCamera(m),
       onSpeed: () => this.cycleSpeed(),
       onSound: () => this.toggleSound(),
+      onPause: (p) => this.setPaused(p),
       onQuit: () => cfg.onQuit && cfg.onQuit(),
     });
     game.showScreen(this.hud.root);
@@ -104,6 +106,12 @@ export class RaceStage {
     this.director.setMode(m);
     this.hud.setCamera(m);
     if (save) this.game.store.setSetting('camera', m);
+  }
+
+  setPaused(p) {
+    this.paused = p;
+    this.hud.setPaused(p);
+    if (p) this.game.sound.silenceRoll();
   }
 
   cycleSpeed() {
@@ -177,6 +185,10 @@ export class RaceStage {
   // ------------------------------------------------------------ frame
   update(dt) {
     const race = this.race;
+    if (this.paused) {
+      this.director.update(dt * 0.0001, null);
+      return;
+    }
     this.phaseT += dt;
     // physics (fixed steps; speed changes how much race time a frame gets)
     if (this.phase !== 'intro') {
@@ -257,6 +269,14 @@ export class RaceStage {
     // camera + sun shadow box
     const pack = this._pack();
     this.director.update(dt, pack);
+    // cut away whatever track is between the camera and the watched pack
+    const cutting = this.phase !== 'intro' && this.focus && !this.director.hold;
+    CUT.uCutOn.value = cutting ? 1 : 0;
+    if (cutting) {
+      CUT.uCutCam.value.copy(this.camera.position);
+      const c = pack && pack.n > 1 ? pack.c : _v.set(this.focus.ball.px, this.focus.ball.py, this.focus.ball.pz);
+      CUT.uCutTarget.value.set(c.x, c.y, c.z, Math.min(4, (pack ? pack.r : 1) + 0.6));
+    }
     const tgt = this.focus ? _v.set(this.focus.ball.px, this.focus.ball.py, this.focus.ball.pz) : this.director.look;
     this.env.follow(this.phase === 'intro' ? this.director.look : tgt, this.director.mode === 'free' || this.phase === 'intro' ? 46 : 24);
     this.hud.update(dt);
@@ -268,20 +288,15 @@ export class RaceStage {
     const f = this.focus;
     if (!f) return null;
     const c = _c.set(0, 0, 0);
-    let n = 0;
+    const near = this.race.order.filter((r) => Math.abs(r.place - f.place) <= 2 && Math.abs(r.progress - f.progress) < 12 && !r.rescue);
+    if (!near.length) return null;
+    for (const r of near) {
+      c.x += r.ball.px; c.y += r.ball.py; c.z += r.ball.pz;
+    }
+    c.divideScalar(near.length);
     let rmax = 0;
-    for (const r of this.race.racers) {
-      if (Math.abs(r.progress - f.progress) < 10) {
-        c.x += r.ball.px; c.y += r.ball.py; c.z += r.ball.pz;
-        n++;
-      }
-    }
-    if (!n) return null;
-    c.divideScalar(n);
-    for (const r of this.race.racers) {
-      if (Math.abs(r.progress - f.progress) < 10) rmax = Math.max(rmax, Math.hypot(r.ball.px - c.x, r.ball.py - c.y, r.ball.pz - c.z));
-    }
-    return { c, n, r: rmax + 1 };
+    for (const r of near) rmax = Math.max(rmax, Math.hypot(r.ball.px - c.x, r.ball.py - c.y, r.ball.pz - c.z));
+    return { c, n: near.length, r: rmax + 1 };
   }
 
   // is each marble in the shade of the track above it? (a few probes toward
@@ -364,6 +379,7 @@ export class RaceStage {
   }
 
   dispose() {
+    CUT.uCutOn.value = 0;
     this.director.dispose();
     for (const v of this.views) v.dispose();
     this.game.sound.silenceRoll();

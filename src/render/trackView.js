@@ -5,14 +5,53 @@
 import * as THREE from 'three';
 import { channelGeometry, chains, thickOutline } from './trackMesh.js';
 
+// Cutaway: track surfaces between the camera and the marbles being watched
+// fade out (screen-door dither), so the pack is never hidden behind a wall.
+export const CUT = {
+  uCutCam: { value: new THREE.Vector3() },
+  uCutTarget: { value: new THREE.Vector4(0, -999, 0, 1) },
+  uCutOn: { value: 0 },
+};
+
+export function withCutaway(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, CUT);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCutWorld;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCutWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCutWorld;\nuniform vec3 uCutCam;\nuniform vec4 uCutTarget;\nuniform float uCutOn;')
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+        if (uCutOn > 0.5) {
+          vec3 seg = uCutTarget.xyz - uCutCam;
+          float L = length(seg);
+          vec3 dir = seg / max(L, 0.001);
+          vec3 rel = vCutWorld - uCutCam;
+          float along = dot(rel, dir);
+          if (along > 0.2 && along < L - uCutTarget.w * 0.35) {
+            float dist = length(rel - dir * along);
+            float rad = mix(0.7, uCutTarget.w + 0.9, clamp(along / L, 0.0, 1.0));
+            float k = 1.0 - smoothstep(rad * 0.62, rad, dist);
+            float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            if (k * 0.92 > ign) discard;
+          }
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'cutaway';
+  return mat;
+}
+
 export const PALETTE = [0xff4d5e, 0xffa23a, 0xffd23f, 0x3ccf6e, 0x2fb8ff, 0x5b6cff, 0xb05cff, 0xff5fb8];
 
 function plasticMat(color) {
-  return new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.18 });
+  return withCutaway(new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.18 }));
 }
 const glassMat = () =>
-  new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, clearcoat: 1 });
-const metalMat = () => new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.18, metalness: 1 });
+  withCutaway(new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, clearcoat: 1 }));
+const metalMat = () => withCutaway(new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.18, metalness: 1 }));
 
 // Lathe a 2D (rho, y) profile around a vertical axis.
 function latheGeometry(prof, steps = 72) {
@@ -206,7 +245,8 @@ export class TrackView {
   plinko(p) {
     const grp = new THREE.Group();
     // local frame: x = L (lateral), y = Nn (normal), z = D (down-slope)
-    const m4 = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.L), new THREE.Vector3(...p.Nn), new THREE.Vector3(...p.D));
+    // right-handed basis: x = -L (so lateral positions use x = -l), y = Nn, z = D
+    const m4 = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.L).negate(), new THREE.Vector3(...p.Nn), new THREE.Vector3(...p.D));
     grp.quaternion.setFromRotationMatrix(m4);
     grp.position.set(...p.O);
     this.group.add(grp);
@@ -224,10 +264,10 @@ export class TrackView {
     }
     // collector walls
     for (const [ad, al, bd, bl] of p.walls) {
-      const dx = bl - al, dz = bd - ad;
+      const dx = -(bl - al), dz = bd - ad;
       const L = Math.hypot(dx, dz);
       const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, p.cover * 0.8, L), wallM);
-      w.position.set((al + bl) / 2, p.cover * 0.4, (ad + bd) / 2);
+      w.position.set(-(al + bl) / 2, p.cover * 0.4, (ad + bd) / 2);
       w.rotation.y = Math.atan2(dx, dz);
       grp.add(w);
     }
@@ -237,7 +277,7 @@ export class TrackView {
     const pegs = new THREE.InstancedMesh(pegGeo, pegMat, p.pegs.length);
     const mm = new THREE.Matrix4();
     p.pegs.forEach(([d, l], i) => {
-      mm.makeTranslation(l, p.cover / 2, d);
+      mm.makeTranslation(-l, p.cover / 2, d);
       pegs.setMatrixAt(i, mm);
       pegs.setColorAt(i, new THREE.Color(0xffffff));
     });
@@ -265,7 +305,7 @@ export class TrackView {
     if (p.kind === 'backboard') {
       const m = new THREE.Mesh(new THREE.BoxGeometry(p.width, p.height, 0.06), glassMat());
       m.renderOrder = 2;
-      const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.U), new THREE.Vector3(...p.V), new THREE.Vector3(...p.W));
+      const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.U), new THREE.Vector3(...p.V), new THREE.Vector3(...p.W).negate());
       m.quaternion.setFromRotationMatrix(basis);
       m.position.set(...p.C);
       this.group.add(m);
@@ -279,7 +319,8 @@ export class TrackView {
     const m = new THREE.Mesh(new THREE.BoxGeometry(p.width, p.height, 0.12), new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.3 }));
     m.castShadow = true;
     this.group.add(m);
-    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.U), new THREE.Vector3(...p.V), new THREE.Vector3(...p.W));
+    // (U, V, -W) is right-handed; (U, V, W) would be a mirror and turn the slab
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.U), new THREE.Vector3(...p.V), new THREE.Vector3(...p.W).negate());
     m.quaternion.setFromRotationMatrix(basis);
     const upd = () => m.position.set(...p.C);
     upd();
@@ -399,7 +440,7 @@ export class TrackView {
       }
     }
     const geo = new THREE.CylinderGeometry(1, 1, 1, 10);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.6, metalness: 0.1 });
+    const mat = withCutaway(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.6, metalness: 0.1 }));
     const inst = new THREE.InstancedMesh(geo, mat, poles.length);
     const m = new THREE.Matrix4();
     poles.forEach(([x, y0, z, y1, r = 0.13], i) => {
@@ -441,7 +482,7 @@ export class TrackView {
       this.group.add(post);
     }
     const banner = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.75, 0.08), [archM, archM, archM, archM, new THREE.MeshBasicMaterial({ map: bannerTexture('FINISH') }), new THREE.MeshBasicMaterial({ map: bannerTexture('FINISH') })]);
-    const b2 = new THREE.Matrix4().makeBasis(new THREE.Vector3(-f.nx, -f.ny, -f.nz), new THREE.Vector3(f.bx, f.by, f.bz), new THREE.Vector3(-f.tx, -f.ty, -f.tz));
+    const b2 = new THREE.Matrix4().makeBasis(new THREE.Vector3(f.nx, f.ny, f.nz), new THREE.Vector3(f.bx, f.by, f.bz), new THREE.Vector3(-f.tx, -f.ty, -f.tz));
     banner.quaternion.setFromRotationMatrix(b2);
     banner.position.set(f.px + f.bx * (H - 0.75), f.py + f.by * (H - 0.75), f.pz + f.bz * (H - 0.75));
     banner.castShadow = true;
@@ -451,7 +492,7 @@ export class TrackView {
       const g = tr.gate;
       const gf = g.f;
       const sb = new THREE.Mesh(new THREE.BoxGeometry(g.width + 0.6, 0.75, 0.08), [archM, archM, archM, archM, new THREE.MeshBasicMaterial({ map: bannerTexture('START', '#16c172') }), new THREE.MeshBasicMaterial({ map: bannerTexture('START', '#16c172') })]);
-      const b3 = new THREE.Matrix4().makeBasis(new THREE.Vector3(-gf.nx, -gf.ny, -gf.nz), new THREE.Vector3(gf.bx, gf.by, gf.bz), new THREE.Vector3(-gf.tx, -gf.ty, -gf.tz));
+      const b3 = new THREE.Matrix4().makeBasis(new THREE.Vector3(gf.nx, gf.ny, gf.nz), new THREE.Vector3(gf.bx, gf.by, gf.bz), new THREE.Vector3(-gf.tx, -gf.ty, -gf.tz));
       sb.quaternion.setFromRotationMatrix(b3);
       sb.position.set(gf.px + gf.bx * 2.8, gf.py + gf.by * 2.8, gf.pz + gf.bz * 2.8);
       this.group.add(sb);

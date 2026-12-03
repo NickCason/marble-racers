@@ -189,11 +189,23 @@ export class Studio {
       this.views.push(v);
     });
     this.selected = selected;
+    this.lineGap = gap;
+    this.lineN = n;
     this._frame = () => {
-      const width = n * gap + 0.6;
-      // fit the row to the screen width
       const fov = (this.camera.fov * Math.PI) / 180;
-      const hfov = 2 * Math.atan(Math.tan(fov / 2) * (this.aspect || 1.6));
+      const aspect = this.aspect || 1.6;
+      const hfov = 2 * Math.atan(Math.tan(fov / 2) * aspect);
+      if (aspect < 1.05) {
+        // portrait: a carousel - the picked marble big in the middle, its
+        // neighbours peeking in from the sides
+        const width = gap * 2.3;
+        const d = Math.max(4.2, width / 2 / Math.tan(hfov / 2));
+        const x = (this.selected - (n - 1) / 2) * gap;
+        this.camWantPos.set(x, 1.4 + d * 0.28, d);
+        this.camWantLook.set(x, 0.55 + d * 0.06, 0);
+        return;
+      }
+      const width = n * gap + 0.6;
       const d = Math.max(5.2, width / 2 / Math.tan(hfov / 2) + 1.2);
       this.camWantPos.set(0, 1.5 + d * 0.3, d);
       this.camWantLook.set(0, 0.55 + d * 0.02, 0);
@@ -203,6 +215,7 @@ export class Studio {
 
   select(i) {
     this.selected = i;
+    if (this.mode === 'lineup' && this._frame) this._frame();
   }
 
   // -------------------------------------------------------------- single

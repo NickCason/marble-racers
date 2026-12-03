@@ -54,10 +54,13 @@ export class Hud {
     // progress strip
     this.strip = h('div', { class: 'strip' }, h('div', { class: 'line' }), h('div', { class: 'flag' }));
     this.dots = new Map();
+    // feature names along the strip, never touching each other
+    let lastX = -99;
     for (const f of tr.features) {
       if (f.label === 'FINISH') continue;
-      const x = (f.s0 / tr.finishS) * 100;
-      if (x > 96) continue;
+      const x = ((f.s0 + f.s1) / 2 / tr.finishS) * 100;
+      if (x > 95 || x - lastX < 13) continue;
+      lastX = x;
       this.strip.appendChild(h('div', { class: 'feat', style: { left: x + '%' } }, prettyFeature(f.label)));
     }
     for (const r of race.racers) {
@@ -67,21 +70,38 @@ export class Hud {
       this.strip.appendChild(d);
       this.dots.set(r, d);
     }
-    // camera buttons
+    // camera buttons (labelled); phones get one button that cycles
+    this.modes = [['tv', 'tv', 'TV'], ['follow', 'follow', 'Follow'], ['pov', 'pov', 'Ride along'], ['free', 'free', 'Look around']];
     const cam = (mode, ic, label) =>
       h('button', { class: 'cam-' + mode, 'aria-label': label, title: label, onclick: () => opts.onCamera(mode) }, icon(ic), h('span', null, label));
-    this.cams = h('div', { class: 'cams' }, cam('tv', 'tv', 'TV'), cam('follow', 'follow', 'Follow'), cam('pov', 'eye', 'Ride along'), cam('free', 'free', 'Look around'));
-    // race bar: speed + sound + quit
-    this.speedBtn = h('button', { 'aria-label': 'Race speed', onclick: () => opts.onSpeed() }, '1×');
-    this.soundBtn = h('button', { 'aria-label': 'Sound', onclick: () => opts.onSound() }, icon('sound'));
-    this.racebar = h('div', { class: 'racebar' }, this.speedBtn, this.soundBtn, h('button', { 'aria-label': 'Leave race', onclick: () => opts.onQuit() }, icon('home')));
+    this.camCycle = h('button', { class: 'cam-cycle', onclick: () => {
+      const i = this.modes.findIndex((m) => m[0] === this.camMode);
+      opts.onCamera(this.modes[(i + 1) % this.modes.length][0]);
+    } });
+    this.cams = h('div', { class: 'cams' }, this.modes.map(([m, ic, lab]) => cam(m, ic, lab)), this.camCycle);
+    // pause menu: speed, sound, leave
+    this.pauseBtn = h('button', { class: 'pausebtn', 'aria-label': 'Pause', onclick: () => opts.onPause(true) }, icon('pause'));
+    this.speedBtn = h('button', { class: 'btn plastic tap', onclick: () => opts.onSpeed() }, 'Speed 1×');
+    this.soundBtn = h('button', { class: 'btn plastic tap', onclick: () => opts.onSound() }, icon('sound'), 'Sound on');
+    this.menu = h(
+      'div',
+      { class: 'pausemenu hide' },
+      h(
+        'div',
+        { class: 'panel plastic night' },
+        h('h2', null, 'Paused'),
+        h('button', { class: 'btn big plastic yellow tap', onclick: () => opts.onPause(false) }, icon('play'), 'Keep watching'),
+        h('div', { class: 'row', style: { justifyContent: 'center', flexWrap: 'wrap' } }, this.speedBtn, this.soundBtn),
+        h('button', { class: 'btn plastic white tap', onclick: () => opts.onQuit() }, icon('home'), 'Leave race'),
+      ),
+    );
     // bug
     this.clock = h('div', { class: 'clock slant' }, h('span', null, '0.00'));
     this.bug = h('div', { class: 'bug' }, h('div', { class: 'live slant' }, h('span', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, h('i'), 'Live')), h('div', { class: 'name slant' }, h('span', null, tr.name)), this.clock);
     this.calloutEl = h('div', { class: 'callout' }, h('div', { class: 'in' }));
     this.countEl = h('div', { class: 'countdown' });
     this.introEl = h('div', { class: 'intro-title hide' });
-    this.root = h('div', { class: 'hud' }, this.bug, this.tower, this.strip, this.lower, this.cams, this.racebar, this.calloutEl, this.countEl, this.introEl);
+    this.root = h('div', { class: 'hud' }, this.bug, this.tower, this.strip, this.lower, this.cams, this.pauseBtn, this.calloutEl, this.countEl, this.introEl, this.menu);
     this.setCamera(opts.camera || 'tv');
     this.broadcast(false);
   }
@@ -102,17 +122,22 @@ export class Hud {
   }
 
   setCamera(mode) {
+    this.camMode = mode;
     for (const b of this.cams.children) b.classList.toggle('on', b.classList.contains('cam-' + mode));
+    const m = this.modes.find((x) => x[0] === mode) || this.modes[0];
+    this.camCycle.replaceChildren(icon(m[1]), h('span', null, m[2]));
+  }
+
+  setPaused(p) {
+    this.menu.classList.toggle('hide', !p);
   }
 
   setSpeed(s) {
-    this.speedBtn.textContent = s === 1 ? '1×' : s < 1 ? '½×' : '2×';
-    this.speedBtn.classList.toggle('on', s !== 1);
+    this.speedBtn.textContent = 'Speed ' + (s === 1 ? '1×' : s < 1 ? '½×' : '2×');
   }
 
   setSound(on) {
-    this.soundBtn.innerHTML = '';
-    this.soundBtn.appendChild(icon(on ? 'sound' : 'mute'));
+    this.soundBtn.replaceChildren(icon(on ? 'sound' : 'mute'), on ? 'Sound on' : 'Sound off');
   }
 
   setFocus(r) {
@@ -157,12 +182,16 @@ export class Hud {
     }
     this.towerT -= dt;
     if (this.towerT > 0) return;
-    this.towerT = 0.12;
+    this.towerT = 0.45; // a broadcast tower settles, it doesn't flicker
     // tower: order and gaps
     const rowH = this.tower.firstChild ? this.tower.firstChild.offsetHeight + 3 : ROW;
+    const compact = innerWidth < 700 || innerHeight < 560;
+    let shown = 0;
     race.order.forEach((r, i) => {
       const row = this.rows.get(r);
-      const y = i * rowH;
+      const visible = !compact || i < 3 || r === this.focus || row.mine;
+      row.el.classList.toggle('gone', !visible);
+      const y = (visible ? shown++ : Math.max(0, shown - 1)) * rowH;
       if (row.y !== y) {
         row.el.style.transform = `translateY(${y}px) skewX(-12deg)`;
         row.y = y;
@@ -176,7 +205,7 @@ export class Hud {
       else g = '+' + Math.max(0, r.gap).toFixed(1);
       if (row.gap.textContent !== g) row.gap.textContent = g;
     });
-    this.tower.style.height = race.order.length * rowH + 'px';
+    this.tower.style.height = shown * rowH + 'px';
     // strip
     const fin = race.track.finishS;
     for (const [r, d] of this.dots) {
