@@ -202,7 +202,7 @@ export class StartFunnel extends Revolution {
     this.start = true;
     this.iris = 0; // 0 shut .. 1 open
     this.openAt = opts.openAt ?? 4.0; // seconds after GO
-    this.spin = opts.spin ?? 3.2; // the shut iris turns (rad/s), stirring what waits on it
+    this.spin = opts.spin ?? 1.6; // the shut iris turns (rad/s, + one way round, - the other), stirring what waits on it
     this.plate = null;
   }
 

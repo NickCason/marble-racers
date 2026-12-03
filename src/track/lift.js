@@ -26,14 +26,20 @@ export class LapLift {
     const yg = 0.9; // the ground run (marble centres)
     const yTop = Math.max(this.release.y, track.bounds ? track.bounds[4] : this.release.y) + 3.5; // over everything
     this.drain = { x: bowl.cx, y: bowl.cy, z: bowl.cz, r: 0.95 };
+    const R = this.release;
     const pts = [
       [bowl.cx, bowl.cy - 0.1, bowl.cz],
       [bowl.cx, yg, bowl.cz],
       [tx, yg, tz],
       [tx, yTop, tz],
-      [this.release.x, yTop, this.release.z],
-      [this.release.x, this.release.y, this.release.z],
     ];
+    if (R.spout) {
+      // a tilted spout: the last stretch runs down along the release
+      // direction, so the marbles come out already going round the funnel
+      const back = 3.2;
+      const pre = [R.x - R.dx * back, R.y - R.dy * back, R.z - R.dz * back];
+      pts.push([pre[0], yTop, pre[2]], pre, [R.x, R.y, R.z]);
+    } else pts.push([R.x, yTop, R.z], [R.x, R.y, R.z]);
     this.corners = pts;
     this.tower = { x: tx, z: tz, y0: 0, y1: yTop };
     this._sample(pts, 1.6, 0.2);

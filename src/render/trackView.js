@@ -154,6 +154,18 @@ function bannerTexture(text, bg = '#ff2d55', fg = '#fff') {
   return t;
 }
 
+// A banner across a track at frame f: spanning its side (n), standing up
+// its up (b), facing along it. The facing is n x b, so the basis is a true
+// rotation whichever way round a frame's side points (the start plate's
+// side runs the other way from a channel's: n, b, -t there was a mirror,
+// and the START banner came out twisted on some tracks).
+function bannerQuat(f) {
+  const n = new THREE.Vector3(f.nx, f.ny, f.nz).normalize();
+  const b = new THREE.Vector3(f.bx, f.by, f.bz).normalize();
+  const z = new THREE.Vector3().crossVectors(n, b).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(n, b, z));
+}
+
 export class TrackView {
   constructor(scene, track, world, env = null, opts = {}) {
     _env = env;
@@ -1066,7 +1078,8 @@ export class TrackView {
     this.animated.push({
       update: (t) => {
         const o = p.irisR() / p.hole; // 0 shut .. 1 open
-        if (p.iris <= 0) spin = t * p.spin * 0.25;
+        // (turning exactly as the physics turns it: v = w x r about +y)
+        if (p.iris <= 0) spin = -t * p.spin;
         grp.rotation.y = spin;
         for (const b of blades) {
           // each blade swings out round the rim and tucks under it
@@ -1535,8 +1548,7 @@ export class TrackView {
       this.group.add(post);
     }
     const banner = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.75, 0.08), [archM, archM, archM, archM, new THREE.MeshBasicMaterial({ map: bannerTexture('FINISH') }), new THREE.MeshBasicMaterial({ map: bannerTexture('FINISH') })]);
-    const b2 = new THREE.Matrix4().makeBasis(new THREE.Vector3(f.nx, f.ny, f.nz), new THREE.Vector3(f.bx, f.by, f.bz), new THREE.Vector3(-f.tx, -f.ty, -f.tz));
-    banner.quaternion.setFromRotationMatrix(b2);
+    banner.quaternion.copy(bannerQuat(f));
     banner.position.set(f.px + f.bx * (H - 0.75), f.py + f.by * (H - 0.75), f.pz + f.bz * (H - 0.75));
     banner.castShadow = true;
     this.group.add(banner);
@@ -1546,8 +1558,7 @@ export class TrackView {
       const g = tr.gate;
       const gf = g.f;
       const sb = new THREE.Mesh(new THREE.BoxGeometry(g.width + 0.6, 0.75, 0.08), [archM, archM, archM, archM, new THREE.MeshBasicMaterial({ map: bannerTexture('START', '#16c172') }), new THREE.MeshBasicMaterial({ map: bannerTexture('START', '#16c172') })]);
-      const b3 = new THREE.Matrix4().makeBasis(new THREE.Vector3(gf.nx, gf.ny, gf.nz), new THREE.Vector3(gf.bx, gf.by, gf.bz), new THREE.Vector3(-gf.tx, -gf.ty, -gf.tz));
-      sb.quaternion.setFromRotationMatrix(b3);
+      sb.quaternion.copy(bannerQuat(gf));
       sb.position.set(gf.px + gf.bx * 2.8, gf.py + gf.by * 2.8, gf.pz + gf.bz * 2.8);
       this.group.add(sb);
       for (const sgn of [-1, 1]) {

@@ -449,17 +449,31 @@ class Generator {
     const t = step.turtle;
     const rng = this.rng;
     const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
-    // the funnel: wide enough that the plate's front edge lies inside its rim
+    // The funnel sits off to one side of the plate, the plate meeting it 66
+    // degrees off its centre line: marbles leave the front edge running
+    // round the funnel, not into its middle - a cyclone, stirred the same
+    // way by the iris and by the lap lift's spout.
     const half = W / 2 + 0.5;
-    const R = Math.max(5.8, half / 0.74);
-    const c = Math.sqrt(R * R - half * half); // the hinge's distance from the centre
+    const phi = 66 * DEG;
+    const side = rng.chance(0.5) ? 1 : -1;
+    const sphi = Math.sin(phi);
+    // the hinge's distance from the centre: both ends of the front edge
+    // inside the rim (the inner one well clear of the hole)
+    const dmax = (Rr) => -half * sphi + Math.sqrt(Math.max(0, half * half * sphi * sphi - half * half + (Rr - 0.55) ** 2));
+    let R = Math.max(6.2, half * 1.45);
+    while (dmax(R) < 1.7) R += 0.25;
+    const dd = Math.max(1.7, dmax(R) * 0.9);
     const depth = 3.0, rimH = 1.0, hole = 1.25;
     const yPlate = t.y;
     const rimTop = yPlate - 0.32; // the plate passes just over the funnel's wall
     const cy = rimTop - rimH - depth;
-    const cx = t.x + hx * (D + c), cz = t.z + hz * (D + c);
-    const plateO = [cx - hx * c, yPlate, cz - hz * c];
+    const plateO = [t.x + hx * D, yPlate, t.z + hz * D];
     const V = [-hx, 0, -hz];
+    // from the funnel's centre to the hinge: backward, turned by phi
+    const ca = Math.cos(phi * side), sa = Math.sin(phi * side);
+    const ux = -hx * ca + hz * sa, uz = -hx * sa - hz * ca;
+    const cx = plateO[0] - dd * ux, cz = plateO[2] - dd * uz;
+    this.swirl = side; // which way round everything goes
     // pockets in rows across the plate, the front row nearest the hinge;
     // alternate rows shifted half a seat (a snug, even grid)
     const pockets = [];
@@ -468,7 +482,7 @@ class Generator {
       for (let k = 0; k < inRow; k++) pockets.push({ u: (k - (inRow - 1) / 2) * sx + (r % 2 ? sx * 0.25 : -sx * 0.25) * (inRow < cols ? 0 : 1), v: 0.85 + r * sy });
     }
     const plate = new StartPlate(plateO, V, W, D, pockets, { color: this.curColor });
-    const fun = new StartFunnel(cx, cy, cz, { R, depth, rimH, hole, pipe: 1.0, turns: 1.6 }, { color: this.nextColor(), glassRim: true });
+    const fun = new StartFunnel(cx, cy, cz, { R, depth, rimH, hole, pipe: 1.0, turns: 1.6 }, { color: this.nextColor(), glassRim: true, spin: side * 1.6, crrMul: 5 });
     fun.plate = plate;
     step.route.push(plate);
     step.g1 += plate.len;
@@ -512,11 +526,18 @@ class Generator {
         return out;
       },
     };
-    // (inside the funnel, away from the plate, a little above the bowl)
-    const ra = t.yaw + rng.float(0.6, 1.3) * (rng.chance(0.5) ? 1 : -1);
-    const relR = R * 0.62;
+    // the lap lift's spout: across the funnel from the plate, tilted to send
+    // the marbles round it the same way as the start (a cyclone again)
+    const ra = Math.atan2(ux, uz) + Math.PI + rng.float(-0.5, 0.5);
+    const relR = R * 0.66;
     const K = depth / (1 / hole - 1 / R);
-    this.liftRelease = { x: cx + Math.sin(ra) * relR, y: cy + K * (1 / hole - 1 / relR) + 1.0, z: cz + Math.cos(ra) * relR, dx: 0, dy: -1, dz: 0, s: D + 0.5, piece: 1 };
+    const tdx = -side * Math.cos(ra), tdz = side * Math.sin(ra);
+    const tilt = 28 * DEG;
+    this.liftRelease = {
+      x: cx + Math.sin(ra) * relR, y: cy + K * (1 / hole - 1 / relR) + 1.0, z: cz + Math.cos(ra) * relR,
+      dx: tdx * Math.cos(tilt), dy: -Math.sin(tilt), dz: tdz * Math.cos(tilt), speed: 3.2, spout: true,
+      s: D + 0.5, piece: 1,
+    };
     this.startTray.plate = plate;
     step.v1 = 5.5;
     step.minY = 0;

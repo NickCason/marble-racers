@@ -423,7 +423,8 @@ export class Race {
         b.frozen = false;
         b.ghost = false;
         b.setPos(rel.x, rel.y + b.r - 0.5, rel.z);
-        b.vx = rel.dx * 2; b.vy = rel.dy * 2; b.vz = rel.dz * 2;
+        const sp = rel.speed ?? 2;
+        b.vx = rel.dx * sp; b.vy = rel.dy * sp; b.vz = rel.dz * sp;
         r.s = rel.s;
         r.progress = r.lap * this.lapLen + rel.s;
         r.piece = rel.piece ?? 0;
