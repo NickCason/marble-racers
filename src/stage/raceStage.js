@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Environment, SCENES, sceneForSeed } from '../render/env.js';
 import { Scenery } from '../render/scenery.js';
+import { themeFor } from '../render/themes.js';
 import { LENGTHS } from '../track/generator.js';
 import { World } from '../physics/world.js';
 import { generateTrack } from '../track/generator.js';
@@ -49,7 +50,9 @@ export class RaceStage {
     this.world = new World();
     this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium' });
     this.laps = cfg.laps || 1;
-    this.trackView = new TrackView(this.scene, this.track, this.world, this.env, { laps: this.laps });
+    // what the course is made of: the chosen theme, or the scene's own
+    this.theme = themeFor(cfg.theme, this.sceneKind);
+    this.trackView = new TrackView(this.scene, this.track, this.world, this.env, { laps: this.laps, theme: this.theme });
     // props stand past the course and the lap lift's tower (Rmax + 5)
     this.scenery = new Scenery(this.scene, this.sceneKind, cfg.seed, (LENGTHS[cfg.length || 'medium'] || LENGTHS.medium).Rmax + 11);
     this.glass = new GlassPass(app.renderer, 0.5);

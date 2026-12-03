@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { channelGeometry, chains, thickOutline } from './trackMesh.js';
 import { trackGlassMaterial, GLASS_LAYER } from './glassPass.js';
+import { TRACK_THEMES } from './themes.js';
 
 // Cutaway: track surfaces between the camera and the marbles being watched
 // fade out (screen-door dither), so the pack is never hidden behind a wall.
@@ -48,13 +49,23 @@ export function withCutaway(mat) {
 
 export const PALETTE = [0xff4d5e, 0xffa23a, 0xffd23f, 0x3ccf6e, 0x2fb8ff, 0x5b6cff, 0xb05cff, 0xff5fb8];
 
-function plasticMat(color) {
-  return withCutaway(new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.18 }));
+function plasticMat(color, f = {}) {
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: f.rough ?? 0.32, metalness: 0, clearcoat: f.clearcoat ?? 0.7, clearcoatRoughness: 0.18 });
+  if (f.glow) {
+    m.emissive = new THREE.Color(color);
+    m.emissiveIntensity = f.glow;
+  }
+  return withCutaway(m);
 }
 let _env = null;
+let _theme = TRACK_THEMES.toybox;
+// glass takes the theme's tint (the moon's clear green), stronger than the
+// near-colourless default so it reads as coloured glass
 const glassMat = () =>
-  _env ? trackGlassMaterial(_env, 0xeaf7ff, CUT) : withCutaway(new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.04, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
-const metalMat = () => withCutaway(new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.18, metalness: 1 }));
+  _env
+    ? trackGlassMaterial(_env, _theme.glass ? _theme.glass.tint : 0xeaf7ff, CUT, { tintAmt: _theme.glass ? 0.3 : 0.06 })
+    : withCutaway(new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.04, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+const metalMat = (color = 0xdfe4ea) => withCutaway(new THREE.MeshStandardMaterial({ color, roughness: 0.18, metalness: 1 }));
 
 // Lathe a 2D (rho, y) profile around a vertical axis.
 function latheGeometry(prof, steps = 72) {
@@ -131,6 +142,8 @@ function bannerTexture(text, bg = '#ff2d55', fg = '#fff') {
 export class TrackView {
   constructor(scene, track, world, env = null, opts = {}) {
     _env = env;
+    _theme = opts.theme || TRACK_THEMES.toybox;
+    this.theme = _theme;
     this.scene = scene;
     this.track = track;
     this.world = world;
@@ -143,10 +156,30 @@ export class TrackView {
     this.build();
   }
 
+  // a piece's look under the theme: some of the plain plastic pieces become
+  // clear tinted glass or polished metal (picked by the piece's place on the
+  // route, so it's the same every time the track is raced)
+  styleOf(p) {
+    if (p.material !== 'plastic') return p.material;
+    const th = this.theme;
+    const i = p.routeIndex ?? p.index ?? 0;
+    const h = (Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1;
+    const u = h < 0 ? h + 1 : h;
+    if (th.glass && u < th.glass.share) return 'glass';
+    if (th.metal && u < th.metal.share) return 'metal';
+    return 'plastic';
+  }
+
   mat(kind, color) {
     const key = kind + ':' + color;
     if (!this.mats[key]) {
-      this.mats[key] = kind === 'glass' ? glassMat() : kind === 'metal' ? metalMat() : plasticMat(PALETTE[color % PALETTE.length]);
+      const th = this.theme;
+      this.mats[key] =
+        kind === 'glass' ? glassMat()
+        : kind === 'metal' ? metalMat(th.metal ? th.metal.color : undefined)
+        : kind === 'support' ? withCutaway(new THREE.MeshStandardMaterial({ color: th.support, roughness: 0.6, metalness: 0.1 }))
+        : kind === 'accent' ? plasticMat(th.accent, th.finish)
+        : plasticMat(th.colors[color % th.colors.length], th.finish);
     }
     return this.mats[key];
   }
@@ -238,7 +271,8 @@ export class TrackView {
 
   channel(p) {
     const g = channelGeometry(p);
-    const m = this.mat(p.material, p.color);
+    const look = p.spin ? p.material : this.styleOf(p);
+    const m = this.mat(look, p.color);
     if (p.spin) {
       // spinning tumbler: rotate about the tube's own (straight) axis
       const P = p.path;
@@ -256,7 +290,7 @@ export class TrackView {
       // stripes so the spin reads
       const stripes = new THREE.Mesh(
         new THREE.CylinderGeometry(R + 0.03, R + 0.03, p.len * 0.96, 24, 1, true),
-        new THREE.MeshStandardMaterial({ color: PALETTE[(p.color + 3) % 8], transparent: true, opacity: 0.55, side: THREE.DoubleSide, alphaTest: 0.5, map: stripeTexture() }),
+        new THREE.MeshStandardMaterial({ color: this.theme.accent, transparent: true, opacity: 0.55, side: THREE.DoubleSide, alphaTest: 0.5, map: stripeTexture() }),
       );
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       stripes.quaternion.copy(q);
@@ -265,8 +299,11 @@ export class TrackView {
       this.animated.push({ update: (t) => pivot.setRotationFromAxisAngle(dir, p.spin * t) });
       return;
     }
-    const mesh = this.add(new THREE.Mesh(g, m), p.material !== 'glass');
-    if (p.material === 'glass') mesh.renderOrder = 2;
+    const mesh = this.add(new THREE.Mesh(g, m), look !== 'glass');
+    if (look === 'glass') {
+      mesh.renderOrder = 2;
+      mesh.layers.set(GLASS_LAYER);
+    }
     if (p.boost) this.boostStrip(p);
   }
 
@@ -297,7 +334,7 @@ export class TrackView {
       const n = p.prof.prims.length - p.rimPrims;
       const bowl = { ...p.prof, prims: p.prof.prims.slice(0, n) };
       const rim = { ...p.prof, prims: p.prof.prims.slice(n) };
-      const m1 = this.add(new THREE.Mesh(latheGeometry(bowl, steps), this.mat(p.material, p.color)));
+      const m1 = this.add(new THREE.Mesh(latheGeometry(bowl, steps), this.mat(this.styleOf(p) === 'metal' ? 'metal' : 'plastic', p.color)));
       m1.position.set(p.cx, p.cy, p.cz);
       const m2 = this.add(new THREE.Mesh(latheGeometry(rim, steps), this.mat('glass', 0)), false);
       m2.position.set(p.cx, p.cy, p.cz);
@@ -309,8 +346,13 @@ export class TrackView {
       ring.position.set(p.cx, p.cy + Math.max(top.ay, top.by), p.cz);
       return;
     }
-    const mesh = this.add(new THREE.Mesh(latheGeometry(p.prof, steps), this.mat(p.material, p.color)));
+    const look = this.styleOf(p);
+    const mesh = this.add(new THREE.Mesh(latheGeometry(p.prof, steps), this.mat(look, p.color)), look !== 'glass');
     mesh.position.set(p.cx, p.cy, p.cz);
+    if (look === 'glass') {
+      mesh.renderOrder = 2;
+      mesh.layers.set(GLASS_LAYER);
+    }
   }
 
   plinko(p) {
@@ -326,7 +368,7 @@ export class TrackView {
     board.receiveShadow = true;
     board.castShadow = true;
     grp.add(board);
-    const wallM = this.mat('plastic', (p.color + 2) % 8);
+    const wallM = this.mat('plastic', p.color + 2);
     for (const sgn of [-1, 1]) {
       const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, p.cover + 0.1, p.len), wallM);
       w.position.set((sgn * (p.W + 0.16)) / 2, p.cover / 2, p.len / 2);
@@ -547,7 +589,7 @@ export class TrackView {
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, p.width + 0.6, 16), metalMat());
     hub.rotation.x = Math.PI / 2;
     wheel.add(hub);
-    const pm = new THREE.MeshPhysicalMaterial({ color: PALETTE[(p.index + 5) % 8], roughness: 0.35, clearcoat: 0.6 });
+    const pm = new THREE.MeshPhysicalMaterial({ color: this.theme.colors[(p.index + 5) % this.theme.colors.length], roughness: 0.35, clearcoat: 0.6 });
     for (let k = 0; k < p.n; k++) {
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, p.R, p.width - 0.1), pm);
       const a = (k * Math.PI * 2) / p.n;
@@ -624,7 +666,7 @@ export class TrackView {
       }
     }
     const geo = new THREE.CylinderGeometry(1, 1, 1, 10);
-    const mat = withCutaway(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.6, metalness: 0.1 }));
+    const mat = withCutaway(new THREE.MeshStandardMaterial({ color: this.theme.support, roughness: 0.6, metalness: 0.1 }));
     const inst = new THREE.InstancedMesh(geo, mat, poles.length);
     const m = new THREE.Matrix4();
     poles.forEach(([x, y0, z, y1, r = 0.13], i) => {

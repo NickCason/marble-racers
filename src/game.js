@@ -9,6 +9,7 @@ import { RaceStage } from './stage/raceStage.js';
 import { Sound, Announcer } from './audio/audio.js';
 import { chipFor } from './marbles/thumbs.js';
 import { SCENES, SCENE_ORDER } from './render/env.js';
+import { TRACK_THEMES, THEME_ORDER } from './render/themes.js';
 import { SKINS, fromSkin, randomMarble, randomName } from './marbles/catalog.js';
 import { marbleStats, SIZES } from './marbles/physics.js';
 import { openWorkshop } from './ui/workshop.js';
@@ -467,6 +468,7 @@ export class Game {
     let length = store.settings.length || 'medium';
     let laps = store.settings.laps || 1;
     let sceneSel = store.settings.scene || 'auto';
+    let themeSel = store.settings.trackTheme || 'auto';
     const lineup = () => {
       const defs = all.filter((x) => chosen.has(x.def.id)).map((x) => x.def);
       if (defs.length) this.studio.lineup(defs.slice(0, 6), 0);
@@ -535,18 +537,27 @@ export class Game {
         sceneSeg.appendChild(h('button', { class: sceneSel === k ? 'on' : '', onclick: () => { sceneSel = k; store.setSetting('scene', k); this.sound.pop(); drawScene(); } }, k === 'auto' ? 'Track\u2019s own' : SCENES[k].label));
       }
     };
+    // what the course is made of: the scene's own colours, or pick some
+    const themeSeg = h('div', { class: 'seg' });
+    const drawTheme = () => {
+      themeSeg.innerHTML = '';
+      for (const k of ['auto', ...THEME_ORDER]) {
+        themeSeg.appendChild(h('button', { class: themeSel === k ? 'on' : '', onclick: () => { themeSel = k; store.setSetting('trackTheme', k); this.sound.pop(); drawTheme(); } }, k === 'auto' ? 'Match the scene' : TRACK_THEMES[k].label));
+      }
+    };
     drawCount();
     drawPicked();
     drawTracks();
     drawLen();
     drawLaps();
     drawScene();
+    drawTheme();
     lineup();
     const go = () => {
       store.setSetting('racers', count);
       const defs = all.filter((x) => chosen.has(x.def.id)).map((x) => x.def);
       const track = trackSel === 'new' ? null : p.tracks.find((t) => t.id === trackSel);
-      this.startRace({ profile: p, track, picked: defs, count, length, laps, scene: sceneSel === 'auto' ? null : sceneSel });
+      this.startRace({ profile: p, track, picked: defs, count, length, laps, scene: sceneSel === 'auto' ? null : sceneSel, theme: themeSel === 'auto' ? null : themeSel });
     };
     const scr = h(
       'div',
@@ -563,7 +574,7 @@ export class Game {
       h(
         'div',
         { class: 'setup' },
-        h('div', { class: 'panel plastic white' }, h('h3', null, 'Where'), tracks, h('div', { class: trackSel === 'new' ? '' : '' }, lenSeg), h('h3', null, 'Laps'), lapSeg, h('h3', null, 'Scene'), sceneSeg),
+        h('div', { class: 'panel plastic white' }, h('h3', null, 'Where'), tracks, h('div', { class: trackSel === 'new' ? '' : '' }, lenSeg), h('h3', null, 'Laps'), lapSeg, h('h3', null, 'Scene'), sceneSeg, h('h3', null, 'Track colours'), themeSeg),
         h(
           'div',
           { class: 'panel plastic white' },
@@ -619,6 +630,7 @@ export class Game {
       length: track.length,
       laps: o.laps || 1,
       scene: o.scene || null,
+      theme: o.theme || null,
       defs,
       mine,
       owners,

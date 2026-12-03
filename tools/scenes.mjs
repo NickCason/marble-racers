@@ -25,9 +25,9 @@ try {
       const { game } = window.mr;
       const p = game.store.profile();
       const t = game.store.addTrack(p, { id: 't' + sc, seed, name: 'Test', owner: 'Leo', length: 'medium', created: Date.now(), best: null });
-      game.startRace({ profile: p, track: t, picked: [p.marbles[0]], count: 12, length: 'medium', scene: sc });
+      game.startRace({ profile: p, track: t, picked: [p.marbles[0]], count: 12, length: 'medium', scene: sc.split('+')[0], theme: sc.split('+')[1] || null });
     }, [seed, sc]);
-    await page.waitForFunction((sc) => window.mr.game.raceStage?.ready && window.mr.game.raceStage.sceneKind === sc, sc, { timeout: 40000 });
+    await page.waitForFunction((sc) => window.mr.game.raceStage?.ready && window.mr.game.raceStage.sceneKind === sc.split('+')[0], sc, { timeout: 40000 });
     await page.waitForTimeout(+(process.env.AT || 2600));
     await page.screenshot({ path: `${out}-${sc}.png` });
     console.log('saved', sc);

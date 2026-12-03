@@ -1,0 +1,102 @@
+// Track colour themes: what the course is made of. Each scene has one of its
+// own (the moon is white, grey and black with clear green glass); race setup
+// can pick any of them.
+//
+//   colors   plastic colours the pieces cycle through
+//   finish   how the plastic looks (rough, clearcoat, emissive glow)
+//   glass    {tint, share}: that share of the pieces is clear tinted glass,
+//            and every glass part (tubes, rims, covers) takes the tint
+//   metal    {color, share}: that share of the pieces is polished metal
+//   support  colour of the posts holding the course up
+//   accent   small bits: rings, frames, chevrons
+//   slime    the slime tank's goo
+
+export const TRACK_THEMES = {
+  toybox: {
+    label: 'Toybox',
+    colors: [0xff4d5e, 0xffa23a, 0xffd23f, 0x3ccf6e, 0x2fb8ff, 0x5b6cff, 0xb05cff, 0xff5fb8],
+    support: 0xf4f1ea,
+    accent: 0xffd23f,
+    slime: 0x7ddc3a,
+  },
+  moon: {
+    label: 'Moon base',
+    colors: [0xf4f5f7, 0xb9bec8, 0x2b2f38, 0xe2e5ea, 0x6f7582],
+    finish: { rough: 0.42, clearcoat: 0.35 },
+    glass: { tint: 0x4dff88, share: 0.38 },
+    support: 0x2b2f38,
+    accent: 0x4dff88,
+    slime: 0x4dff88,
+  },
+  ice: {
+    label: 'Ice palace',
+    // deep blues and white: it has to stand out on snow
+    colors: [0x2f6fd0, 0x7fc2ff, 0xffffff, 0x1d4fa8, 0xbfe3ff],
+    finish: { rough: 0.2, clearcoat: 0.9 },
+    glass: { tint: 0x6fcaff, share: 0.26 },
+    support: 0xe8f3ff,
+    accent: 0x4f8fe0,
+    slime: 0x6fd8ff,
+  },
+  candy: {
+    label: 'Candy shop',
+    // sweet but bold: pastels vanished on the pink ground
+    colors: [0xff4f9a, 0x3fd4a8, 0x9b6bff, 0xffd23f, 0x4fb4ff, 0xff8a3d],
+    finish: { rough: 0.25, clearcoat: 0.9 },
+    glass: { tint: 0xff7fc4, share: 0.15 },
+    support: 0xffffff,
+    accent: 0xff4d8f,
+    slime: 0xff5fb0,
+  },
+  beach: {
+    label: 'Beach',
+    colors: [0x1fb3c9, 0xff6a5a, 0x1a6fa0, 0xffffff, 0xffc93a, 0x0f8f7f],
+    glass: { tint: 0x5fdcef, share: 0.2 },
+    support: 0xf6e3b4,
+    accent: 0xff7a68,
+    slime: 0x1fd0c0,
+  },
+  canyon: {
+    label: 'Canyon',
+    colors: [0xb9502c, 0x2b9c9c, 0x8a3b24, 0x6f8f4a, 0xe0a35a],
+    finish: { rough: 0.55, clearcoat: 0.2 },
+    glass: { tint: 0xff9a4a, share: 0.12 },
+    support: 0x7a4a2f,
+    accent: 0x2b9c9c,
+    slime: 0xff8a2a,
+  },
+  jungle: {
+    label: 'Jungle',
+    colors: [0x2e8f4a, 0x6cc25a, 0x8a5a2b, 0xffd23f, 0xff6a3d],
+    finish: { rough: 0.45, clearcoat: 0.3 },
+    support: 0x6b4a2e,
+    accent: 0xffd23f,
+    slime: 0x9be33a,
+  },
+  neon: {
+    label: 'Neon',
+    colors: [0xff2bd6, 0x22ffd5, 0xffe62b, 0x7a5cff, 0x2b9bff],
+    finish: { rough: 0.3, clearcoat: 0.6, glow: 0.45 },
+    glass: { tint: 0x9b7bff, share: 0.25 },
+    support: 0x1a1d2b,
+    accent: 0x22ffd5,
+    slime: 0xff2bd6,
+  },
+  gold: {
+    label: 'Black & gold',
+    colors: [0x1c1f2a, 0x2a2e3e, 0x13151d],
+    finish: { rough: 0.3, clearcoat: 0.8 },
+    metal: { color: 0xffc94a, share: 0.35 },
+    support: 0x13151d,
+    accent: 0xffc94a,
+    slime: 0xffc94a,
+  },
+};
+export const THEME_ORDER = ['toybox', 'moon', 'ice', 'candy', 'beach', 'canyon', 'jungle', 'neon', 'gold'];
+
+// each scene's own theme
+export const SCENE_THEME = { meadow: 'toybox', beach: 'beach', snow: 'ice', space: 'moon', candy: 'candy', desert: 'canyon' };
+
+export function themeFor(id, sceneKind) {
+  return TRACK_THEMES[id] || TRACK_THEMES[SCENE_THEME[sceneKind]] || TRACK_THEMES.toybox;
+}

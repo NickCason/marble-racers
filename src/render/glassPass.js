@@ -85,7 +85,7 @@ export class GlassPass {
 // Glass for track pieces (tubes, silo walls, covers): clear when you look
 // straight through it, a strong reflection toward the edges (Fresnel), crisp
 // highlights - and never a solid wall, so marbles inside stay visible.
-export function trackGlassMaterial(env, tint = 0xeaf7ff, extraUniforms = {}) {
+export function trackGlassMaterial(env, tint = 0xeaf7ff, extraUniforms = {}, opts = {}) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -96,6 +96,7 @@ export function trackGlassMaterial(env, tint = 0xeaf7ff, extraUniforms = {}) {
       uSunDir: { value: env.sunDir.clone() },
       uSunCol: { value: new THREE.Color(env.cfg.sun).multiplyScalar(env.cfg.sunI * 0.6) },
       uTint: { value: new THREE.Color(tint) },
+      uTintAmt: { value: opts.tintAmt ?? 0.06 },
       ...extraUniforms,
     },
     vertexShader: /* glsl */ `
@@ -115,6 +116,7 @@ export function trackGlassMaterial(env, tint = 0xeaf7ff, extraUniforms = {}) {
       uniform vec3 uSunDir;
       uniform vec3 uSunCol;
       uniform vec3 uTint;
+      uniform float uTintAmt;
       uniform vec3 uCutCam;
       uniform vec4 uCutTarget;
       uniform float uCutOn;
@@ -143,8 +145,10 @@ export function trackGlassMaterial(env, tint = 0xeaf7ff, extraUniforms = {}) {
         vec3 refl = textureLod(uEnv, r, 0.3).rgb;
         float hl = pow(max(dot(r, uSunDir), 0.0), 600.0) * 10.0 + pow(max(dot(r, uSunDir), 0.0), 40.0) * 0.35;
         // a faint tint looking through, the world reflected at the rim
-        vec3 col = refl * F + uSunCol * hl + uTint * 0.06;
-        float a = clamp(F * 0.95 + 0.07 + hl * 0.4, 0.0, 0.92);
+        // tinted glass (a theme's clear green, ice blue...) shows its colour
+        // looking through, not just at the rim
+        vec3 col = refl * F + uSunCol * hl + uTint * uTintAmt;
+        float a = clamp(F * 0.95 + 0.07 + uTintAmt * 0.6 + hl * 0.4, 0.0, 0.92);
         gl_FragColor = vec4(col / max(a, 0.001), a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
