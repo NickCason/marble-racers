@@ -13,7 +13,7 @@
 import { Turtle, turtleFrame } from '../physics/path.js';
 import { makeProfile } from '../physics/profile.js';
 import { Channel } from './channel.js';
-import { Revolution, Gate, Posts, PaddleWheel, Plinko } from './pieces.js';
+import { Revolution, Gate, Posts, PaddleWheel, Plinko, Pendulum } from './pieces.js';
 import { Track, Gap } from './track.js';
 import * as B from './builders.js';
 import { RNG } from '../rng.js';
@@ -104,7 +104,7 @@ class Generator {
     this.opts = opts;
     this.size = LENGTHS[opts.length || 'medium'];
     this.racers = opts.racers ?? 12;
-    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, ...(opts.features || {}) };
+    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, hammers: true, ...(opts.features || {}) };
     this.occ = new Occ(1);
     this.steps = [];
     this.g = 0; // route length so far
@@ -365,6 +365,7 @@ class Generator {
         plinko: f.plinko && h > 15 && c('plinko') < 2 ? 10 : 0,
         bumpers: f.bumpers && c('bumpers') < 3 ? 8 : 0,
         paddles: f.paddles && c('paddles') < 3 ? 7 : 0,
+        hammers: f.hammers && c('hammers') < 3 ? 7 : 0,
         funnel: f.funnel && h > 12 && c('funnel') < 3 ? 6 : 0,
       };
       if (Object.values(mix).some((x) => x > 0)) return rng.weighted(mix);
@@ -385,6 +386,7 @@ class Generator {
       drop: f.drop && h > 13 && c('drop') < 2 ? 6 - c('drop') * 2 : 0,
       bumpers: f.bumpers && c('bumpers') < 2 ? 6 - c('bumpers') * 3 : 0,
       paddles: f.paddles && c('paddles') < 2 ? 5 - c('paddles') * 2 : 0,
+      hammers: f.hammers && c('hammers') < 2 ? 6 - c('hammers') * 3 : 0,
       boost: f.boost && v < 9 && c('boost') < 2 ? 4 : 0,
       tumbler: f.tumbler && c('tumbler') < 1 ? 3 : 0,
       rails: f.rails && c('rails') < 2 ? 5 - c('rails') * 2 : 0,
@@ -667,6 +669,33 @@ class Generator {
         step.extras.push(g);
       }
       step.hold = { gates, pen, gateLocal, maxWait: 9 };
+      return step;
+    });
+  }
+
+  // wrecking balls swinging across a wide stretch: a whack from the side
+  f_hammers() {
+    return this.attempt(() => {
+      const step = this.begin('hammers');
+      const L = this.rng.float(13, 17);
+      const w = 4.6;
+      const narrow = makeProfile('u', { w: 2.8, h: 1.7, rf: 0.5 });
+      const wide = makeProfile('u', { w, h: 1.9, rf: 0.5 });
+      const blend = (x) => x * x * (3 - 2 * x);
+      // steep: slow marbles keep going after a whack
+      const pitch = -this.rng.float(6.5, 8) * DEG;
+      this.addChannel(step, B.straight(step.turtle, 3, pitch), narrow, { kind: 'hammers', profileB: wide, blend });
+      const ch = this.addChannel(step, B.straight(step.turtle, L, pitch), wide, { kind: 'hammers', feature: 'WRECKING BALLS' });
+      this.addChannel(step, B.straight(step.turtle, 3, pitch), wide, { kind: 'hammers', profileB: narrow, blend });
+      const n = 2;
+      const om = this.rng.float(2.2, 3.0);
+      const ph = this.rng.float(0, 6.28);
+      for (let k = 0; k < n; k++) {
+        const f = ch.frameAtS((L * (k + 0.5)) / n);
+        step.extras.push(new Pendulum(f, w, { omega: om, phase: ph + k * 2.1 }));
+      }
+      // whacks go sideways: the field keeps its speed (a lower guess here
+      // sized the next jump's catcher too short)
       return step;
     });
   }
@@ -1056,7 +1085,7 @@ function smoothstep(x) {
   return x * x * (3 - 2 * x);
 }
 
-const SPECIAL = new Set(['loop', 'jump', 'funnel', 'plinko', 'drop', 'bumpers', 'paddles', 'tumbler', 'boost']);
+const SPECIAL = new Set(['loop', 'jump', 'funnel', 'plinko', 'drop', 'bumpers', 'paddles', 'tumbler', 'boost', 'hammers']);
 
 function matOf(kind) {
   return kind === 'tube' ? 'glass' : kind === 'rails' ? 'metal' : 'plastic';

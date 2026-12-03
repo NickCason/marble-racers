@@ -29,6 +29,7 @@ const SAY_FEATURE = {
   'THE TUMBLER': 'Into the tumbler!',
   'THE RAILS': 'Onto the rails!',
   'RED LIGHT': 'Red light ahead!',
+  'WRECKING BALLS': 'Look out, wrecking balls!',
 };
 
 export class RaceStage {

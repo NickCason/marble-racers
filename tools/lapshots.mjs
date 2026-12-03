@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 const [out = 'shots/lap', seed = 'g1', cam = 'tv', laps = '2', W = '1280', H = '800'] = process.argv.slice(2);
 const dog = setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 178000);
 const browser = await chromium.launch({ args: ['--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'] });
-const page = await (await browser.newContext({ viewport: { width: +W, height: +H }, deviceScaleFactor: +(process.env.DPR || 1) })).newPage();
+const page = await (await browser.newContext(process.env.PHONE ? { ...(await import('playwright')).devices[process.env.PHONE] } : { viewport: { width: +W, height: +H }, deviceScaleFactor: +(process.env.DPR || 1) })).newPage();
 const logs = [];
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('[error] ' + m.text().slice(0, 200)); });

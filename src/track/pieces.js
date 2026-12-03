@@ -332,6 +332,75 @@ export class PaddleWheel {
 }
 
 // ---------------------------------------------------------------------------
+// Wrecking ball: a heavy ball on a chain, hung from a gantry over a wide
+// stretch of channel and swinging across it. It whacks marbles sideways -
+// into the walls, into each other - but never blocks the way, so nobody
+// can be trapped behind it.
+export class Pendulum {
+  // frame on the channel under the pivot; width = channel width
+  constructor(frame, width, opts = {}) {
+    this.type = 'pendulum';
+    this.kind = 'pendulum';
+    this.f = { ...frame };
+    this.width = width;
+    this.R = opts.R ?? 0.72; // the ball
+    this.L = opts.L ?? 3.0; // pivot to the ball's centre
+    this.clear = opts.clear ?? 0.08; // ball bottom over the floor, at the bottom of the swing
+    // swing far enough to reach near each wall
+    this.A = opts.A ?? Math.asin(Math.min(0.95, (width / 2 - this.R - 0.05) / this.L));
+    this.omega = opts.omega ?? 2.6;
+    this.phase = opts.phase ?? 0;
+    this.angle = 0;
+    this.rate = 0;
+    this.index = -1;
+    this.s0 = 0;
+    this.len = 0;
+    this.noProgress = true;
+    this.feature = opts.feature || null;
+    const f = frame;
+    const hh = this.L + this.R + this.clear;
+    this.hub = [f.px + f.bx * hh, f.py + f.by * hh, f.pz + f.bz * hh];
+    this.N = [f.nx, f.ny, f.nz];
+    this.T = [f.tx, f.ty, f.tz];
+    this.B = [f.bx, f.by, f.bz];
+    // the swing's sideways direction (rotating -B about T by +angle)
+    const T = this.T, B = this.B;
+    this.S = [-(T[1] * B[2] - T[2] * B[1]), -(T[2] * B[0] - T[0] * B[2]), -(T[0] * B[1] - T[1] * B[0])];
+    const e = Math.max(width / 2, this.L) + 1.2;
+    this.aabb = [this.hub[0] - e, this.hub[1] - e, this.hub[2] - e, this.hub[0] + e, this.hub[1] + e, this.hub[2] + e];
+    this.ball = [0, 0, 0];
+    this.animate(0);
+  }
+  animate(t) {
+    const x = this.omega * t + this.phase;
+    this.angle = this.A * Math.sin(x);
+    this.rate = this.A * this.omega * Math.cos(x);
+    const c = Math.cos(this.angle), s = Math.sin(this.angle);
+    const hub = this.hub, B = this.B, S = this.S, L = this.L;
+    for (let k = 0; k < 3; k++) this.ball[k] = hub[k] + (-B[k] * c + S[k] * s) * L;
+  }
+  collide(b, world) {
+    const C = this.ball;
+    const dx = b.px - C[0], dy = b.py - C[1], dz = b.pz - C[2];
+    const rr = this.R + b.r;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= rr * rr) return;
+    const d = Math.sqrt(d2) || 1e-6;
+    const nx = dx / d, ny = dy / d, nz = dz / d;
+    // the ball's surface velocity where it touches: (rate T) x (q - hub)
+    const hub = this.hub, T = this.T, w = this.rate;
+    const qx = C[0] + nx * this.R - hub[0], qy = C[1] + ny * this.R - hub[1], qz = C[2] + nz * this.R - hub[2];
+    const vx = w * (T[1] * qz - T[2] * qy), vy = w * (T[2] * qx - T[0] * qz), vz = w * (T[0] * qy - T[1] * qx);
+    // a thud more than a bounce: a marble that runs into it from behind
+    // shouldn't fly back up the slope
+    world.contact(b, nx, ny, nz, rr - d, vx, vy, vz, 8, 0.35);
+  }
+  progress() {
+    return -1;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Plinko board: an inclined board with staggered pegs, side walls, a glass
 // cover, and a V collector at the bottom leading to the exit.
 export class Plinko {

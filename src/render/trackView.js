@@ -167,6 +167,7 @@ export class TrackView {
       else if (p.type === 'gate') this.gate(p);
       else if (p.type === 'posts') this.posts(p);
       else if (p.type === 'paddles') this.paddles(p);
+      else if (p.type === 'pendulum') this.pendulum(p);
     }
     this.supports();
     this.finish();
@@ -460,6 +461,52 @@ export class TrackView {
         },
       });
     }
+  }
+
+  // a wrecking ball on a gantry: posts, a crossbar with a hinge, a chain and
+  // a heavy iron ball with a red band
+  pendulum(p) {
+    const f = p.f;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a3140, roughness: 0.45, metalness: 0.5 });
+    const hub = new THREE.Vector3(...p.hub);
+    const Bv = new THREE.Vector3(f.bx, f.by, f.bz), Nv = new THREE.Vector3(f.nx, f.ny, f.nz);
+    const top = p.L + p.R + p.clear;
+    for (const sgn of [-1, 1]) {
+      const lat = sgn * (p.width / 2 + 0.3);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, top + 0.25, 8), dark);
+      post.position.set(f.px + f.nx * lat, f.py + f.ny * lat, f.pz + f.nz * lat).addScaledVector(Bv, (top + 0.25) / 2);
+      post.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), Bv);
+      post.castShadow = true;
+      this.group.add(post);
+    }
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, p.width + 0.85, 10), dark);
+    bar.position.copy(hub).addScaledVector(Bv, 0.12);
+    bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), Nv);
+    this.group.add(bar);
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), new THREE.MeshStandardMaterial({ color: 0xb9c0cc, roughness: 0.3, metalness: 0.9 }));
+    chain.castShadow = true;
+    this.group.add(chain);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(p.R, 32, 20), new THREE.MeshStandardMaterial({ color: 0x3a4150, roughness: 0.28, metalness: 0.75 }));
+    ball.castShadow = true;
+    const band = new THREE.Mesh(new THREE.TorusGeometry(p.R * 1.0, p.R * 0.12, 8, 32), new THREE.MeshStandardMaterial({ color: 0xff3d4f, roughness: 0.35 }));
+    band.rotation.x = Math.PI / 2;
+    ball.add(band);
+    this.group.add(ball);
+    const C = new THREE.Vector3(), D = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    this.animated.push({
+      update: () => {
+        C.set(p.ball[0], p.ball[1], p.ball[2]);
+        ball.position.copy(C);
+        D.copy(hub).sub(C);
+        const len = D.length() - p.R;
+        D.normalize();
+        // the band goes round the ball across the swing, the chain to the hinge
+        ball.quaternion.setFromUnitVectors(up, D);
+        chain.scale.set(1, Math.max(0.01, len), 1);
+        chain.position.copy(C).addScaledVector(D, p.R + len / 2);
+        chain.quaternion.setFromUnitVectors(up, D);
+      },
+    });
   }
 
   posts(p) {
