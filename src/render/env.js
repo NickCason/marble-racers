@@ -182,23 +182,98 @@ export class Environment {
     scene.fog = new THREE.Fog(k.fog, 140, 620);
 
     // ground: a big soft meadow disc
+    // The ground: soft patches at a few scales (never a grid of squares),
+    // a little relief so the light rakes across it, and each place's own
+    // detail - grass with drier patches, rippled sand, snow with blue
+    // hollows and sparkle, candy sprinkles, moon dust, basalt grit.
+    const GROUND_KIND = { day: 0, sunset: 0, night: 0, beach: 1, desert: 1, snow: 2, candy: 3, space: 4, volcano: 5, workshop: 0 };
     this.groundMat = new THREE.MeshStandardMaterial({ color: k.ground, roughness: 0.95, metalness: 0 });
+    const gKind = GROUND_KIND[kind] ?? 0;
     this.groundMat.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        {
-          vec2 gp = vGroundPos.xz;
-          float n = fract(sin(dot(floor(gp * 2.0), vec2(12.9898, 78.233))) * 43758.5453);
-          float m = sin(gp.x * 0.07) * sin(gp.y * 0.05);
-          diffuseColor.rgb *= 0.9 + 0.08 * n + 0.07 * m;
-        }`,
-      );
+      sh.uniforms.uGKind = { value: gKind };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGroundPos;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGroundPos;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vGroundPos;
+          uniform int uGKind;
+          float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
+          float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.07 + 3.1) * 0.27 + gn(p * 4.13 + 7.7) * 0.15 + gn(p * 8.3 + 1.3) * 0.08; }
+          // height of the ground's little relief (for the light), by place
+          float gHeight(vec2 p) {
+            float h = gfbm(p * 0.35) * 0.6 + gn(p * 3.0) * 0.25;
+            if (uGKind == 1) h += 0.35 * sin(p.x * 1.6 + gfbm(p * 0.25) * 6.0 + p.y * 0.4);
+            if (uGKind == 2) h = gfbm(p * 0.18) * 1.2;
+            if (uGKind == 0) h += gn(p * 11.0) * 0.18;
+            return h;
+          }`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          {
+            vec2 gp = vGroundPos.xz;
+            float big = gfbm(gp * 0.018);
+            float mid = gfbm(gp * 0.09);
+            float fine = gn(gp * 6.0);
+            vec3 c = diffuseColor.rgb;
+            if (uGKind == 0) {
+              // grass: darker lush patches, drier yellow ones, fine blades
+              c *= 0.68 + 0.56 * mid;
+              c = mix(c, c * vec3(1.22, 1.12, 0.58), smoothstep(0.5, 0.72, big) * 0.75);
+              c = mix(c, c * vec3(0.7, 0.85, 0.7), smoothstep(0.42, 0.25, big) * 0.5);
+              c *= 0.88 + 0.24 * fine;
+            } else if (uGKind == 1) {
+              // sand: wind ripples, damp darker patches
+              float rip = 0.5 + 0.5 * sin(gp.x * 1.6 + gfbm(gp * 0.25) * 6.0 + gp.y * 0.4);
+              c *= 0.86 + 0.14 * rip + 0.12 * (mid - 0.5);
+              c *= 1.0 - 0.18 * smoothstep(0.6, 0.8, big);
+              c *= 0.95 + 0.1 * fine;
+            } else if (uGKind == 2) {
+              // snow: blue in the hollows, glints
+              float hol = gfbm(gp * 0.18);
+              c = mix(c * vec3(0.82, 0.88, 1.0), c, smoothstep(0.3, 0.7, hol));
+              c += vec3(0.8) * step(0.985, gh(floor(gp * 14.0))) * 0.6;
+            } else if (uGKind == 3) {
+              // candy: soft swirls of pink, and sprinkles
+              c *= 0.9 + 0.18 * mid;
+              vec2 cell = floor(gp * 3.0);
+              float sp = step(0.93, gh(cell));
+              vec3 sc = 0.55 + 0.45 * cos(6.2831 * (gh(cell + 7.0) + vec3(0.0, 0.33, 0.67)));
+              vec2 fp = fract(gp * 3.0) - 0.5;
+              c = mix(c, sc, sp * (1.0 - smoothstep(0.08, 0.14, abs(fp.x * 0.5 + fp.y) + abs(fp.x - fp.y * 0.5) * 0.2)));
+            } else if (uGKind == 4) {
+              // moon dust: grey with darker maria and pale ejecta
+              c *= 0.72 + 0.5 * big;
+              c *= 0.85 + 0.25 * mid;
+            } else {
+              // basalt: dark grit
+              c *= 0.75 + 0.3 * mid;
+              c *= 0.85 + 0.3 * fine;
+            }
+            diffuseColor.rgb = c;
+          }`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          {
+            // a little relief from the height above (world-space bump)
+            vec2 gp = vGroundPos.xz;
+            float e = 0.15;
+            float h0 = gHeight(gp);
+            float hx = gHeight(gp + vec2(e, 0.0)) - h0;
+            float hz = gHeight(gp + vec2(0.0, e)) - h0;
+            vec3 nW = normalize(vec3(-hx / e * 0.12, 1.0, -hz / e * 0.12));
+            normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+          }`,
+        );
     };
+    this.groundMat.customProgramCacheKey = () => 'ground';
     this.ground = new THREE.Mesh(new THREE.CircleGeometry(800, 96), this.groundMat);
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
