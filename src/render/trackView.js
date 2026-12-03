@@ -160,8 +160,6 @@ function bannerTexture(text, bg = '#ff2d55', fg = '#fff') {
 // rotation whichever way round a frame's side points (the start plate's
 // side runs the other way from a channel's: n, b, -t there was a mirror,
 // and the START banner came out twisted on some tracks).
-// pieces no support pole may stand on: they turn, tip or bounce
-const MOVING = new Set(['whirlpool', 'seesaw', 'trampoline', 'tumbler', 'cannon', 'kickback']);
 
 function bannerQuat(f) {
   const n = new THREE.Vector3(f.nx, f.ny, f.nz).normalize();
@@ -246,7 +244,6 @@ export class TrackView {
     this.finish();
     if (this.laps > 1 && this.track.lift) this.lift(this.track.lift);
     this.joints();
-    this.lips();
     this.extraObjs = this.group.children.slice(n1);
     // textured surfaces follow a channel's path; everything else (bowls,
     // boards, posts) takes the projected version. And every plain material
@@ -280,176 +277,67 @@ export class TrackView {
     }
   }
 
-  // A collar where two pieces meet: astride the seam (half on each), sized
-  // to the bigger of the two over its length - so neither end pokes through
-  // it as one changes shape into the other - hugging the outside.
-  // A rolled lip on every channel end that meets the air (a drop, a jump)
-  // or something that isn't a channel (a funnel's rim, a board, the finish
-  // bowl): a finished edge instead of the wall's raw cut.
-  lips() {
-    const r = this.track.route;
-    for (let i = 0; i < r.length; i++) {
-      const p = r[i];
-      if (p.type !== 'channel' || p.hidden || p.spin || !p.path || p.len < 0.6) continue;
-      if (p.profile.kind === 'rails') continue;
-      const look = this.mat(this.styleOf(p), p.color);
-      const prev = r[i - 1], next = r[i + 1];
-      if (!prev || prev.type !== 'channel') this._lip(p, 0, look);
-      if (!next || next.type !== 'channel') this._lip(p, 1, look);
-    }
-  }
-
-  _lip(p, end, mat) {
-    const L = 0.13;
-    const s0 = end ? p.len - L : 0;
-    const fr = (s) => {
-      const f = p.frameAtS(s);
-      return { p: [f.px, f.py, f.pz], t: [f.tx, f.ty, f.tz], n: [f.nx, f.ny, f.nz], b: [f.bx, f.by, f.bz] };
-    };
-    const P = Path.fromFrames([fr(s0), fr(s0 + L / 2), fr(s0 + L)]);
-    const prof = p.profileAt ? p.profileAt(end) : p.profile;
-    const params = { ...prof.params, t: prof.t + 0.09, w: prof.w + 0.08 };
-    if (!prof.closed) params.h = prof.h + 0.035;
-    const g = channelGeometry({ path: P, profile: makeProfile(prof.kind, params), len: P.len });
-    const m = this.add(new THREE.Mesh(g, mat));
-    if (p.material === 'glass' || this.styleOf(p) === 'glass') {
-      m.renderOrder = 2;
-      m.layers.set(GLASS_LAYER);
-    }
-  }
-
+  // Where two pieces meet, the track swells a little round the seam: a
+  // band lofted out of the track's own surface - at its ends it starts
+  // just inside the wall (nothing to float off it), rising smoothly to a
+  // gentle bulge over the seam - fading from one piece's colour into the
+  // next. A theme can make it its own stuff (brass, rope, lava, ice...).
   _joint(style, b, prof, colA, colB, k, th, a = null) {
-    const half = Math.min(0.24, b.len * 0.2, a ? a.len * 0.2 : 0.24);
-    const frOf = (piece, s) => {
-      const f = piece.frameAtS(s);
-      return { p: [f.px, f.py, f.pz], t: [f.tx, f.ty, f.tz], n: [f.nx, f.ny, f.nz], b: [f.bx, f.by, f.bz] };
-    };
-    const frames = a && a.frameAtS ? [frOf(a, Math.max(0, a.len - half)), frOf(b, 0), frOf(b, half)] : [frOf(b, 0), frOf(b, half), frOf(b, half * 2)];
-    const P = Path.fromFrames(frames);
-    const len = half * 2;
-    // the envelope: the biggest of the shapes it goes round
-    let W0 = prof.w, H0 = prof.h;
-    const sizes = [b.profileAt ? b.profileAt(Math.min(1, half / b.len)) : b.profile];
-    if (a && a.profileAt) sizes.push(a.profileAt(1));
-    for (const q of sizes) {
-      if (q.kind === prof.kind || !q.closed) {
-        W0 = Math.max(W0, q.w);
-        if (!q.closed) H0 = Math.max(H0, q.h);
-      }
+    const half = Math.min(0.34, b.len * 0.25, a ? a.len * 0.25 : 0.34);
+    const N = 11;
+    const D = 0.05; // the bulge
+    const E = 0.006; // a little thinner than the wall, so its ends hide in it
+    const kind = prof.kind;
+    const frames = [];
+    const profs = [];
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1);
+      const s = -half + u * 2 * half;
+      const onA = s < 0 && a && a.frameAtS;
+      const piece = onA ? a : b;
+      const ss = onA ? Math.max(0, a.len + s) : Math.max(0, Math.min(b.len, s));
+      const f = piece.frameAtS(ss);
+      // (b's shape all along: its start is melded to a's end)
+      const q = onA ? prof : b.profileAt ? b.profileAt(Math.min(1, ss / b.len)) : b.profile;
+      const d = D * Math.sin(Math.PI * u) ** 2 - 0.003;
+      // the band's middle surface d out from the track's: wider, its floor
+      // d lower (the frame moved down), its rim d higher
+      frames.push({ p: [f.px - f.bx * d, f.py - f.by * d, f.pz - f.bz * d], t: [f.tx, f.ty, f.tz], n: [f.nx, f.ny, f.nz], b: [f.bx, f.by, f.bz] });
+      const params = { ...q.params, w: q.w + 2 * d, t: q.t - 2 * E };
+      if (!q.closed) params.h = q.h + 2 * d;
+      profs.push(makeProfile(kind, params));
     }
-    const grow = 0.07;
-    const params = { ...prof.params, t: prof.t + 0.12 };
-    if (prof.kind !== 'tube' && prof.kind !== 'hextube' && prof.kind !== 'box') params.h = H0 + 0.05;
-    params.w = W0 + grow * 2;
-    const cp = makeProfile(prof.kind, params);
-    const g = channelGeometry({ path: P, profile: cp, len: P.len });
-    const look = (n) => this.mat('plastic', n);
-    let mat = look(colB);
+    const P = Path.fromFrames(frames);
+    const band = { path: P, profile: profs[0], len: P.len, profileB: true, profileAt: (x) => profs[Math.max(0, Math.min(N - 1, Math.round(x * (N - 1))))] };
+    const g = channelGeometry(band);
+    let mat;
     if (style === 'melt') mat = withCutaway(new THREE.MeshStandardMaterial({ color: 0x2a2224, roughness: 0.6, emissive: new THREE.Color(0xff5a10), emissiveIntensity: 0.18 }));
-    if (style === 'shards') mat = this.mat('glass', 0);
-    if (style === 'tech') mat = withCutaway(new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.35, metalness: 0.7 }));
-    if (style === 'collar' || style === 'rivet') mat = this.mat('accent', 0);
-    if (style === 'rope') mat = withCutaway(new THREE.MeshStandardMaterial({ color: 0xc9a56a, roughness: 0.95 }));
-    if (style === 'gradient') {
-      // one colour fading into the next along the collar
-      const ca = new THREE.Color(th.colors[colA % th.colors.length]), cb = new THREE.Color(th.colors[colB % th.colors.length]);
+    else if (style === 'shards') mat = this.mat('glass', 0);
+    else if (style === 'tech') mat = withCutaway(new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.35, metalness: 0.7 }));
+    else if (style === 'collar' || style === 'rivet') mat = this.mat('accent', 0);
+    else if (style === 'rope') mat = withCutaway(new THREE.MeshStandardMaterial({ color: 0xc9a56a, roughness: 0.95 }));
+    else {
+      // one piece's colour fading into the next (a glass piece: the other's)
+      const ga = a && (a.material === 'glass' || this.styleOf(a) === 'glass'), gb = b.material === 'glass' || this.styleOf(b) === 'glass';
+      if (ga && gb) return;
+      const ca = new THREE.Color(th.colors[(ga ? colB : colA) % th.colors.length]), cb = new THREE.Color(th.colors[(gb ? colA : colB) % th.colors.length]);
       const pos = g.attributes.position, uv = g.attributes.uv;
       const col = new Float32Array(pos.count * 3);
       const c = new THREE.Color();
       for (let i = 0; i < pos.count; i++) {
-        c.copy(ca).lerp(cb, Math.min(1, uv.getX(i) / Math.max(1e-6, P.len)));
+        const x = Math.min(1, uv.getX(i) / Math.max(1e-6, P.len));
+        c.copy(ca).lerp(cb, x * x * (3 - 2 * x));
         col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      mat = withCutaway(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.25, clearcoat: 0.9 }));
+      mat = this._bandMat || (this._bandMat = withCutaway(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, clearcoat: 0.6 })));
     }
-    const collar = this.add(new THREE.Mesh(g, mat), style !== 'shards');
+    const m = this.add(new THREE.Mesh(g, mat), style !== 'shards');
     if (style === 'shards') {
-      collar.renderOrder = 2;
-      collar.layers.set(GLASS_LAYER);
+      m.renderOrder = 2;
+      m.layers.set(GLASS_LAYER);
     }
-    // the decorations, round the collar's outside
-    const f = b.frameAtS(a ? 0 : half);
-    const at = (x, y) => new THREE.Vector3(f.px + f.nx * x + f.bx * y, f.py + f.ny * x + f.by * y, f.pz + f.nz * x + f.bz * y);
-    const W = cp.w / 2 + 0.05, H = cp.h;
-    const sideH = Math.min(H * 0.55, prof.kind === 'tube' || prof.kind === 'hextube' ? cp.w / 2 : H * 0.55);
-    const add = (mesh) => {
-      mesh.castShadow = true;
-      this.group.add(mesh);
-      return mesh;
-    };
-    if (style === 'puzzle') {
-      // a clip button in the last piece's colour on each side, flush with the
-      // collar (round balls here read as stray marbles)
-      const tab = look(colA);
-      const geo = new THREE.CylinderGeometry(0.17, 0.17, 0.07, 20);
-      const rim = new THREE.TorusGeometry(0.17, 0.025, 6, 20);
-      for (const sx of [-1, 1]) {
-        const dir = new THREE.Vector3(f.nx * sx, f.ny * sx, f.nz * sx);
-        const m = add(new THREE.Mesh(geo, tab));
-        m.position.copy(at(sx * (W + 0.02), sideH));
-        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-        const r2 = add(new THREE.Mesh(rim, look(colB)));
-        r2.position.copy(at(sx * (W + 0.055), sideH));
-        r2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-      }
-    } else if (style === 'melt') {
-      // glowing drips hanging off it
-      const drip = withCutaway(new THREE.MeshStandardMaterial({ color: 0x3a1a0a, emissive: new THREE.Color(0xff6a14), emissiveIntensity: 1.6, roughness: 0.4 }));
-      for (let i = 0; i < 3; i++) {
-        const x = (i - 1) * W * 0.6 + Math.sin(k * 3.1 + i) * 0.15;
-        const ln = 0.25 + ((k * 7 + i * 3) % 5) * 0.07;
-        const m = add(new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), drip));
-        m.scale.set(1, ln / 0.07, 1);
-        m.position.copy(at(x, -0.1 - ln * 0.8));
-        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(f.bx, f.by, f.bz));
-      }
-    } else if (style === 'shards') {
-      // ice crystals bristling out of the join
-      const ice = this.mat('glass', 0);
-      for (let i = 0; i < 7; i++) {
-        const an = (i / 7) * Math.PI * 1.2 - Math.PI * 0.1 + Math.sin(k + i) * 0.2;
-        const dir = new THREE.Vector3(f.nx * Math.cos(an) + f.bx * Math.sin(an), f.ny * Math.cos(an) + f.by * Math.sin(an), f.nz * Math.cos(an) + f.bz * Math.sin(an));
-        const ln = 0.35 + ((i * 5 + k) % 4) * 0.12;
-        const m = add(new THREE.Mesh(new THREE.ConeGeometry(0.08, ln, 5), ice));
-        m.position.copy(at(Math.cos(an) * (W + ln * 0.3), H * 0.45 + Math.sin(an) * (W * 0.5 + ln * 0.3)));
-        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-        m.renderOrder = 2;
-        m.layers.set(GLASS_LAYER);
-      }
-    } else if (style === 'tech') {
-      // little lights round the rim, blinking in turn
-      const lights = [];
-      for (let i = 0; i < 4; i++) {
-        const lm = new THREE.MeshBasicMaterial({ color: th.accent ?? 0x4dff88 });
-        const m = add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), lm));
-        m.position.copy(at((i < 2 ? -1 : 1) * (W + 0.03), sideH * (i % 2 ? 0.45 : 0.95)));
-        lights.push(lm);
-      }
-      const base = new THREE.Color(th.accent ?? 0x4dff88);
-      this.animated.push({ update: (t) => lights.forEach((lm, i) => lm.color.copy(base).multiplyScalar(0.3 + 2.2 * Math.max(0, Math.sin(t * 4 - i * 1.3 - k)))) });
-    } else if (style === 'collar' || style === 'rivet') {
-      // rivets round the band
-      const rv = style === 'rivet' ? withCutaway(new THREE.MeshStandardMaterial({ color: 0x5a4a3a, metalness: 0.8, roughness: 0.4 })) : this.mat('accent', 0);
-      for (const [x, y] of [[-W - 0.02, sideH * 0.5], [-W - 0.02, sideH * 1.1], [W + 0.02, sideH * 0.5], [W + 0.02, sideH * 1.1], [0, -0.1]]) {
-        const m = add(new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), rv));
-        m.position.copy(at(x, y));
-      }
-    } else if (style === 'rope') {
-      // rope wraps: two more rings beside the band
-      for (const ds of [-0.12, 0.42]) {
-        const fs = b.frameAtS(Math.max(0, Math.min(b.len, len / 2 + ds)));
-        const P2 = Path.fromFrames([frOf(b, Math.max(0, len / 2 + ds - 0.05)), frOf(b, Math.max(0, len / 2 + ds + 0.05))]);
-        const g2 = channelGeometry({ path: P2, profile: cp, len: P2.len });
-        this.add(new THREE.Mesh(g2, mat));
-        void fs;
-      }
-    } else if (style === 'hex') {
-      // a black band, like a bee's stripe
-      const P3 = Path.fromFrames([frOf(b, len * 0.35), frOf(b, len * 0.65)]);
-      const g3 = channelGeometry({ path: P3, profile: makeProfile(prof.kind, { ...params, w: params.w + 0.04, t: params.t + 0.04 }), len: P3.len });
-      this.add(new THREE.Mesh(g3, withCutaway(new THREE.MeshStandardMaterial({ color: 0x1a1208, roughness: 0.5 }))));
-    }
+    void k;
   }
 
   _piece(p) {
@@ -1515,60 +1403,62 @@ export class TrackView {
     }
   }
 
-  // support poles down to the ground (or onto a piece below)
+  // Support poles, straight down to the ground - never standing on or
+  // passing through another piece (a pole in a channel, a funnel or the
+  // finish cup is a pole marbles roll through). Where the way down is
+  // blocked the pole moves along under its piece to a clear spot; if there
+  // is none, the piece's other poles hold it up.
   supports() {
     const poles = [];
-    const ball = { px: 0, py: 0, pz: 0, r: 0.25, id: -9 };
+    const probe = { px: 0, py: 0, pz: 0, r: 0.3, id: -9 };
     const hit = { n: 0 };
     const fakeWorld = { contact: () => hit.n++ };
-    const blocked = (x, y, z, self) => {
-      ball.px = x; ball.py = y; ball.pz = z;
-      for (const q of this.world.piecesNear(x, y, z)) {
-        if (q === self || q.type === 'gap') continue;
-        hit.n = 0;
-        q.collide(ball, fakeWorld);
-        if (hit.n) return q;
-      }
-      return null;
-    };
-    for (const p of this.track.route) {
-      if (p.type !== 'channel' || p.spin) continue;
-      const P = p.path;
-      const every = 8.5;
-      for (let s = 2; s < p.len - 1; s += every) {
-        const f = p.frameAtS(s);
-        if (f.by < 0.55) continue; // steep/inverted bits (loops) hang from their neighbours
-        const x = f.px - f.bx * 0.15, z = f.pz - f.bz * 0.15;
-        let y0 = f.py - f.by * 0.15;
-        let y1 = 0;
-        let onChannel = false;
-        for (let y = y0 - 1.2; y > 0.3; y -= 0.5) {
-          const q = blocked(x, y, z, p);
-          if (q) {
-            y1 = y + 0.2;
-            // (or on something that moves - a dish, a plank, a drum)
-            onChannel = q.type === 'channel' || MOVING.has(q.type);
-            break;
-          }
+    const clearDown = (x, top, z, self, r) => {
+      probe.r = r + 0.16;
+      for (let y = top; y > 0.15; y -= 0.3) {
+        probe.px = x; probe.py = y; probe.pz = z;
+        for (const q of this.world.piecesNear(x, y, z)) {
+          if (q === self || q.type === 'gap') continue;
+          hit.n = 0;
+          q.collide(probe, fakeWorld);
+          if (hit.n) return false;
         }
-        // a pole standing in another channel would stand where marbles roll
-        // (they'd pass through it): leave that stretch to its other poles
-        if (onChannel) continue;
-        if (y0 - y1 > 0.6) poles.push([x, y0, z, y1]);
       }
-      void P;
+      return true;
+    };
+    const along = [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4];
+    for (const p of this.track.route) {
+      if (p.type !== 'channel' || p.spin || p.hidden) continue;
+      for (let s0 = 2; s0 < p.len - 1; s0 += 8.5) {
+        for (const ds of along) {
+          const s = s0 + ds;
+          if (s < 0.5 || s > p.len - 0.5) continue;
+          const f = p.frameAtS(s);
+          if (f.by < 0.55) continue; // steep/inverted bits (loops) hang from their neighbours
+          const x = f.px - f.bx * 0.15, z = f.pz - f.bz * 0.15, y0 = f.py - f.by * 0.15;
+          if (y0 < 0.75) break;
+          if (!clearDown(x, y0 - 0.45, z, p, 0.13)) continue;
+          poles.push([x, y0, z, 0]);
+          break;
+        }
+      }
     }
-    for (const sp of this.track.supports) poles.push([sp.x, sp.y1, sp.z, 0, sp.r]);
+    for (const sp of this.track.supports) if (clearDown(sp.x, sp.y1 - 0.45, sp.z, null, sp.r ?? 0.13)) poles.push([sp.x, sp.y1, sp.z, 0, sp.r]);
     if (this.track.bowl) {
       const b = this.track.bowl;
-      poles.push([b.cx, b.cy - 0.2, b.cz, 0, 0.6]);
+      if (clearDown(b.cx, b.cy - 0.6, b.cz, b, 0.6)) poles.push([b.cx, b.cy - 0.2, b.cz, 0, 0.6]);
     }
     for (const p of this.track.route) {
       if (p.type === 'revolution' && p.kind !== 'bowl') {
+        // three legs round it, each turned a little until its way down is clear
         for (let k = 0; k < 3; k++) {
-          const a = (k / 3) * Math.PI * 2 + 0.4;
-          const x = p.cx + Math.cos(a) * p.R * 0.85, z = p.cz + Math.sin(a) * p.R * 0.85;
-          poles.push([x, p.cy + p.depth * 0.6, z, 0, 0.14]);
+          for (const da of [0, 0.35, -0.35, 0.7, -0.7]) {
+            const a = (k / 3) * Math.PI * 2 + 0.4 + da;
+            const x = p.cx + Math.cos(a) * p.R * 0.85, z = p.cz + Math.sin(a) * p.R * 0.85, y0 = p.cy + p.depth * 0.6;
+            if (!clearDown(x, y0 - 0.5, z, p, 0.14)) continue;
+            poles.push([x, y0, z, 0, 0.14]);
+            break;
+          }
         }
       }
     }

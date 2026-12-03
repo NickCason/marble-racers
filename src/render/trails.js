@@ -110,7 +110,8 @@ void main() {
   // six stripes across, fading toward the tail
   float s = floor(clamp(vUv.y, 0.0, 0.999) * 6.0);
   vec3 c = s < 1.0 ? vec3(1.0, 0.25, 0.3) : s < 2.0 ? vec3(1.0, 0.6, 0.15) : s < 3.0 ? vec3(1.0, 0.88, 0.2) : s < 4.0 ? vec3(0.25, 0.85, 0.4) : s < 5.0 ? vec3(0.2, 0.65, 1.0) : vec3(0.6, 0.35, 1.0);
-  float a = pow(1.0 - vUv.x, 1.3) * 0.9 * smoothstep(0.0, 0.08, vUv.x + 0.02);
+  // (clamped: a hair past the tail, pow of a negative is NaN on some GPUs)
+  float a = pow(clamp(1.0 - vUv.x, 0.0, 1.0), 1.3) * 0.9 * smoothstep(0.0, 0.08, vUv.x + 0.02);
   gl_FragColor = vec4(c, a);
   #include <colorspace_fragment>
 }

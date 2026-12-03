@@ -39,7 +39,10 @@ const GradeShader = {
     uniform float uSat, uContrast, uVig, uSplit, uDim;
     varying vec2 vUv;
     void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb * uDim;
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // a bad pixel (NaN or infinite, from any shader) stays one black dot
+      if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
+      c = clamp(c, 0.0, 64.0) * uDim;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       // richer colour, but greys stay grey
       c = max(mix(vec3(l), c, uSat), 0.0);
@@ -96,6 +99,14 @@ export class Post {
     }
     if (tier !== 'low') {
       this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.45, 1.15);
+      // a NaN pixel blurred by the bloom spreads over the whole picture and
+      // turns it black: what goes into the bloom is cleaned first
+      const hp = this.bloom.materialHighPassFilter;
+      hp.fragmentShader = hp.fragmentShader.replace(
+        'vec4 texel = texture2D( tDiffuse, vUv );',
+        'vec4 texel = texture2D( tDiffuse, vUv ); if ( any( isnan( texel ) ) || any( isinf( texel ) ) ) texel = vec4( 0.0 ); texel = clamp( texel, 0.0, 64.0 );',
+      );
+      hp.needsUpdate = true;
       this.composer.addPass(this.bloom);
     }
     this.grade = new ShaderPass(GradeShader);

@@ -419,7 +419,8 @@ vec3 lensLight(vec3 P, vec3 N) {
     // (close to the ball the tile itself is a fair way from the centre)
     vec3 from = cp.xyz;
     for (int it = 0; it < 2; it++) {
-      vec3 hm = lensRot(q, normalize(normalize(P - from) + uLensSun));
+      vec3 hv = normalize(P - from + 1e-5) + uLensSun;
+      vec3 hm = lensRot(q, hv * inversesqrt(max(dot(hv, hv), 1e-8)));
       float lat = asin(clamp(hm.y, -1.0, 1.0));
       row = clamp(floor((lat / 3.14159265 + 0.5) * rows), 0.0, rows - 1.0);
       float latC = ((row + 0.5) / rows - 0.5) * 3.14159265;
