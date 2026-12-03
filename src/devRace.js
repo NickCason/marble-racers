@@ -7,6 +7,7 @@ import { generateTrack } from './track/generator.js';
 import { Race } from './race/race.js';
 import { TrackView } from './render/trackView.js';
 import { Environment } from './render/env.js';
+import { GlassPass } from './render/glassPass.js';
 import { RNG } from './rng.js';
 import { MarbleView } from './render/marbleView.js';
 import { randomMarble, makeMarble } from './marbles/catalog.js';
@@ -22,12 +23,15 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 2000);
 const env = new Environment(renderer, scene, qs.get('sky') || 'day');
+const glassPass = new GlassPass(renderer, 0.5);
+GlassPass.prepCamera(camera);
+GlassPass.prepSun(env.sun);
 
 const world = new World();
 const seed = qs.get('seed') || 'g0';
 const N = +(qs.get('n') || 12);
 const track = generateTrack(world, seed, { racers: N, length: qs.get('len') || 'medium' });
-const view = new TrackView(scene, track, world);
+const view = new TrackView(scene, track, world, env);
 
 // the field: random marbles from the catalogue
 const defs = [];
@@ -104,6 +108,8 @@ function frame(now) {
   place(acc / world.dt);
   view.update(world.t);
   cameraTick(dt);
+  glassPass.setSize(innerWidth, innerHeight);
+  glassPass.render(scene, camera);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

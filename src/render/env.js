@@ -164,18 +164,74 @@ export class Environment {
     this.buildEnvMap();
   }
 
-  // Environment map from the sky + ground (marbles and glossy track reflect it).
-  buildEnvMap(extra = null, groundColor = null) {
+  // Environment map: what marbles and glossy track reflect. A flat sky
+  // gives chrome and glass nothing to mirror, so it gets structure: a
+  // horizon ring of darker hills, bright cloud panels and the sun (race), or
+  // a photo studio with softboxes (menus).
+  buildEnvMap(extra = null, groundColor = null, studio = false) {
     const pm = new THREE.PMREMGenerator(this.renderer);
     const envScene = new THREE.Scene();
-    const sky = new THREE.Mesh(this.sky.geometry, this.skyMat);
-    envScene.add(sky);
-    const g = new THREE.Mesh(new THREE.CircleGeometry(400, 32), new THREE.MeshBasicMaterial({ color: groundColor ?? this.cfg.ground }));
-    g.rotation.x = -Math.PI / 2;
-    g.position.y = -6;
-    envScene.add(g);
+    const ground = new THREE.Color(groundColor ?? this.cfg.ground);
+    if (studio) {
+      // gradient backdrop: deep navy above, soft grey floor
+      envScene.add(
+        new THREE.Mesh(
+          new THREE.SphereGeometry(500, 48, 24),
+          new THREE.ShaderMaterial({
+            side: THREE.BackSide,
+            depthWrite: false,
+            uniforms: { uTop: { value: new THREE.Color(0x1b2142) }, uMid: { value: new THREE.Color(0x6d7898) }, uLow: { value: ground } },
+            vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+            fragmentShader: 'uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uLow; varying vec3 vD; void main(){ float y = vD.y; vec3 c = y > 0.0 ? mix(uMid, uTop, pow(y, 0.6)) : mix(uMid, uLow, 1.0 - smoothstep(-0.25, 0.0, y)); gl_FragColor = vec4(c, 1.0); }',
+          }),
+        ),
+      );
+      // softboxes: key (front left, high), fill (right), top, two rims
+      const box = (w, h, az, el, I, d = 60) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1).multiplyScalar(I), side: THREE.DoubleSide }));
+        const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
+        m.position.set(Math.sin(a) * Math.cos(e) * d, Math.sin(e) * d, Math.cos(a) * Math.cos(e) * d);
+        m.lookAt(0, 0, 0);
+        envScene.add(m);
+      };
+      box(34, 24, -38, 32, 6);
+      box(26, 18, 55, 18, 2.4);
+      box(44, 44, 0, 84, 3.2);
+      box(10, 40, 160, 12, 3.5);
+      box(10, 40, -150, 12, 2.2);
+    } else {
+      envScene.add(new THREE.Mesh(this.sky.geometry, this.skyMat));
+      const g = new THREE.Mesh(new THREE.CircleGeometry(400, 32), new THREE.MeshBasicMaterial({ color: ground }));
+      g.rotation.x = -Math.PI / 2;
+      g.position.y = -6;
+      envScene.add(g);
+      // a ring of rolling hills on the horizon (darker than the ground)
+      const hills = new THREE.Group();
+      const hillMat = new THREE.MeshBasicMaterial({ color: ground.clone().multiplyScalar(0.55) });
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2 + Math.sin(i * 7.1) * 0.08;
+        const h = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), hillMat);
+        const R = 300;
+        h.position.set(Math.cos(a) * R, -6, Math.sin(a) * R);
+        h.scale.set(40 + (i % 4) * 14, 14 + ((i * 5) % 7) * 5, 40);
+        h.lookAt(0, -6, 0);
+        hills.add(h);
+      }
+      envScene.add(hills);
+      // bright cloud panels catch the eye in reflections
+      const cloudMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(this.cfg.sun).lerp(new THREE.Color(1, 1, 1), 0.6).multiplyScalar(1.8 * (this.kind === 'night' ? 0.25 : 1)), side: THREE.DoubleSide });
+      for (let i = 0; i < 5; i++) {
+        const a = i * 1.37 + 0.4, e = 0.25 + (i % 3) * 0.17;
+        const c = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), cloudMat);
+        const d = 260;
+        c.position.set(Math.cos(a) * Math.cos(e) * d, Math.sin(e) * d, Math.sin(a) * Math.cos(e) * d);
+        c.scale.set(34 + i * 6, 9 + (i % 2) * 5, 22);
+        c.lookAt(0, 0, 0);
+        envScene.add(c);
+      }
+    }
     if (extra) envScene.add(extra);
-    const rt = pm.fromScene(envScene, 0.02, 0.1, 1000);
+    const rt = pm.fromScene(envScene, 0.0, 0.1, 1000);
     pm.dispose();
     if (this.envMap) this.envMap.dispose();
     this.envRT = rt;

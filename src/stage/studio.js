@@ -13,6 +13,7 @@ import { World, Ball } from '../physics/world.js';
 import { Revolution } from '../track/pieces.js';
 import { ballProps } from '../marbles/physics.js';
 import { PALETTE } from '../render/trackView.js';
+import { GlassPass } from '../render/glassPass.js';
 
 function feltTexture() {
   const c = document.createElement('canvas');
@@ -73,7 +74,10 @@ export class Studio {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
     this.env = new Environment(app.renderer, this.scene, 'day');
-    this.env.buildEnvMap(null, 0x3db57a);
+    this.env.buildEnvMap(null, 0x2f8f62, true);
+    this.glass = new GlassPass(app.renderer, 0.5);
+    GlassPass.prepCamera(this.camera);
+    GlassPass.prepSun(this.env.sun);
     this.env.ground.visible = false;
     this.scene.fog = new THREE.Fog(0xcfe6ff, 60, 160);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 96), new THREE.MeshStandardMaterial({ map: feltTexture(), roughness: 0.95 }));
@@ -259,18 +263,8 @@ export class Studio {
   }
 
   swap(def) {
-    // replace the single marble's look in place (workshop edits)
     if (this.mode !== 'single' || !this.views[0]) return;
-    const old = this.views[0];
-    const v = new MarbleView(def, this.env);
-    v.setRadius(0.75);
-    v.object.position.copy(old.object.position);
-    v.mesh.quaternion.copy(old.mesh.quaternion);
-    v.baseY = old.baseY;
-    this.group.remove(old.object);
-    old.dispose();
-    this.group.add(v.object);
-    this.views[0] = v;
+    this.views[0].setDef(def);
     this.bump = 1;
   }
 
@@ -410,7 +404,8 @@ export class Studio {
     }
     if (this.mode === 'single' && this.views[0]) {
       const v = this.views[0];
-      if (!this.drag) v.mesh.rotateOnWorldAxis(_Y, dt * 0.6);
+      if (this.holdSpin) v.mesh.quaternion.slerp(_qid, 1 - Math.exp(-dt * 6));
+      else if (!this.drag) v.mesh.rotateOnWorldAxis(_Y, dt * 0.6);
       this.bump = Math.max(0, (this.bump || 0) - dt * 3);
       const s = 0.75 * (1 + Math.sin(this.bump * Math.PI) * 0.12);
       v.setRadius(s);
@@ -455,6 +450,8 @@ export class Studio {
   }
 
   render(r) {
+    this.glass.setSize(this.app.width, this.app.height);
+    this.glass.render(this.scene, this.camera);
     r.render(this.scene, this.camera);
   }
 
@@ -469,4 +466,5 @@ export class Studio {
 const _v = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
 const _Y = new THREE.Vector3(0, 1, 0);
+const _qid = new THREE.Quaternion();
 const _X = new THREE.Vector3(1, 0, 0);

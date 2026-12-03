@@ -4,13 +4,14 @@
 
 import * as THREE from 'three';
 import { channelGeometry, chains, thickOutline } from './trackMesh.js';
+import { trackGlassMaterial, GLASS_LAYER } from './glassPass.js';
 
 // Cutaway: track surfaces between the camera and the marbles being watched
 // fade out (screen-door dither), so the pack is never hidden behind a wall.
 export const CUT = {
   uCutCam: { value: new THREE.Vector3() },
   uCutTarget: { value: new THREE.Vector4(0, -999, 0, 1) },
-  uCutOn: { value: 0 },
+  uCutOn: { value: 0 }, // 0..1: eases in only while something blocks the view
 };
 
 export function withCutaway(mat) {
@@ -24,18 +25,19 @@ export function withCutaway(mat) {
       .replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
-        if (uCutOn > 0.5) {
+        if (uCutOn > 0.01) {
           vec3 seg = uCutTarget.xyz - uCutCam;
           float L = length(seg);
           vec3 dir = seg / max(L, 0.001);
           vec3 rel = vCutWorld - uCutCam;
           float along = dot(rel, dir);
-          if (along > 0.2 && along < L - uCutTarget.w * 0.35) {
+          if (along > 0.2 && along < L - uCutTarget.w * 0.5) {
             float dist = length(rel - dir * along);
-            float rad = mix(0.7, uCutTarget.w + 0.9, clamp(along / L, 0.0, 1.0));
-            float k = 1.0 - smoothstep(rad * 0.62, rad, dist);
+            float rad = mix(0.35, uCutTarget.w * 0.55 + 0.45, clamp(along / L, 0.0, 1.0));
+            float k = 1.0 - smoothstep(rad * 0.55, rad, dist);
             float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-            if (k * 0.92 > ign) discard;
+            // a see-through window, never a hole: some of the wall stays
+            if (k * 0.72 * uCutOn > ign) discard;
           }
         }`,
       );
@@ -49,8 +51,9 @@ export const PALETTE = [0xff4d5e, 0xffa23a, 0xffd23f, 0x3ccf6e, 0x2fb8ff, 0x5b6c
 function plasticMat(color) {
   return withCutaway(new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.18 }));
 }
+let _env = null;
 const glassMat = () =>
-  withCutaway(new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, clearcoat: 1 }));
+  _env ? trackGlassMaterial(_env, 0xeaf7ff, CUT) : withCutaway(new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.04, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
 const metalMat = () => withCutaway(new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.18, metalness: 1 }));
 
 // Lathe a 2D (rho, y) profile around a vertical axis.
@@ -126,7 +129,8 @@ function bannerTexture(text, bg = '#ff2d55', fg = '#fff') {
 }
 
 export class TrackView {
-  constructor(scene, track, world) {
+  constructor(scene, track, world, env = null) {
+    _env = env;
     this.scene = scene;
     this.track = track;
     this.world = world;
@@ -149,6 +153,7 @@ export class TrackView {
   add(mesh, shadow = true) {
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
+    if (mesh.material && mesh.material.isShaderMaterial && mesh.material.transparent) mesh.layers.set(GLASS_LAYER);
     this.group.add(mesh);
     return mesh;
   }
@@ -181,6 +186,7 @@ export class TrackView {
       this.group.add(pivot);
       const mesh = new THREE.Mesh(g, m);
       mesh.castShadow = false;
+      if (p.material === 'glass') mesh.layers.set(GLASS_LAYER);
       pivot.add(mesh);
       // stripes so the spin reads
       const stripes = new THREE.Mesh(
@@ -298,6 +304,7 @@ export class TrackView {
     const cover = new THREE.Mesh(new THREE.BoxGeometry(p.W, 0.04, p.len - p.coverFrom), glassMat());
     cover.position.set(0, p.cover, (p.len + p.coverFrom) / 2);
     cover.renderOrder = 2;
+    cover.layers.set(GLASS_LAYER);
     grp.add(cover);
   }
 
@@ -305,6 +312,7 @@ export class TrackView {
     if (p.kind === 'backboard') {
       const m = new THREE.Mesh(new THREE.BoxGeometry(p.width, p.height, 0.06), glassMat());
       m.renderOrder = 2;
+      m.layers.set(GLASS_LAYER);
       const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.U), new THREE.Vector3(...p.V), new THREE.Vector3(...p.W).negate());
       m.quaternion.setFromRotationMatrix(basis);
       m.position.set(...p.C);

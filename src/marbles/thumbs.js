@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { Environment } from '../render/env.js';
 import { MarbleView } from '../render/marbleView.js';
+import { upgradeDef } from './catalog.js';
+import { GLASS_U, GlassPass } from '../render/glassPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { OutputShader } from 'three/examples/jsm/shaders/OutputShader.js';
 
@@ -20,7 +22,7 @@ export class Thumbs {
     if (this.scene) return;
     this.scene = new THREE.Scene();
     this.env = new Environment(this.renderer, this.scene, 'day');
-    this.env.buildEnvMap(null, 0x9fc9a8);
+    this.env.buildEnvMap(null, 0x9fb8a8, true);
     this.env.sky.visible = false;
     this.env.ground.visible = false;
     this.env.sun.castShadow = false;
@@ -47,11 +49,12 @@ export class Thumbs {
   }
 
   key(def) {
-    return JSON.stringify([def.style, def.colors, def.tint, def.knobs, def.seed, def.size === 'mini' && def.style === 'voxel']);
+    return JSON.stringify([def.type, def.skin, def.colors, def.tint, def.grad, def.pat, def.inner, def.finish, def.bricks, def.seed, def.style, def.knobs]);
   }
 
   // dataURL of the marble (synchronous; cached)
   get(def) {
+    def = upgradeDef(def);
     const k = this.key(def);
     const hit = this.cache.get(k);
     if (hit) return hit;
@@ -62,6 +65,9 @@ export class Thumbs {
     v.tick(3.0, 2);
     this.scene.add(v.object);
     const r = this.renderer;
+    const bgOn = GLASS_U.uBgOn.value;
+    GLASS_U.uBgOn.value = 0;
+    GlassPass.prepCamera(this.camera);
     const prevRT = r.getRenderTarget();
     const prevTM = r.toneMapping;
     const clear = new THREE.Color();
@@ -77,6 +83,7 @@ export class Thumbs {
     this.quad.render(r);
     r.readRenderTargetPixels(this.rt8, 0, 0, SIZE, SIZE, this.px);
     r.setRenderTarget(prevRT);
+    GLASS_U.uBgOn.value = bgOn;
     r.setClearColor(clear, alpha);
     r.toneMapping = prevTM;
     this.scene.remove(v.object);

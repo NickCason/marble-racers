@@ -8,10 +8,30 @@ import { Studio } from './stage/studio.js';
 import { RaceStage } from './stage/raceStage.js';
 import { Sound, Announcer } from './audio/audio.js';
 import { chipFor } from './marbles/thumbs.js';
-import { STYLES, STYLE_ORDER, makeMarble, randomMarble, randomName } from './marbles/catalog.js';
-import { marbleStats, MATERIALS, SIZES } from './marbles/physics.js';
+import { SKINS, fromSkin, randomMarble, randomName } from './marbles/catalog.js';
+import { marbleStats, SIZES } from './marbles/physics.js';
+import { openWorkshop } from './ui/workshop.js';
 import { RNG, randomSeed } from './rng.js';
 import { trackName } from './track/names.js';
+
+const BLURBS = {
+  ink: 'Rainbow ink swirling in clear glass',
+  bricks: 'Tiny rainbow bricks (it rattles!)',
+  galaxy: 'A whole galaxy inside',
+  lava: 'Molten cracks and a glowing heart',
+  chrome: 'Heavy, shiny, hard to push around',
+  earth: 'The whole world, rolling',
+  catseye: 'Classic petals in clear glass',
+  eyeball: "It's watching you",
+  disco: 'Mirror tiles, party time',
+  swirl: 'Ribbons of colour round a white core',
+  smiley: 'Always happy to race',
+  football: 'Bouncy and ready to score',
+  dragon: 'Shimmering dragon scales',
+  neon: 'Glows like a sign at night',
+  heart: 'A heart set in glass',
+  sunball: 'Hot, bright and blazing',
+};
 
 const PLAYER_COLORS = ['#ffc928', '#2ec4f1', '#ff4f9a', '#21b573', '#9b6bff', '#ff7a2e'];
 const SWATCHES = ['#ff4d5e', '#ff7a2e', '#ffd23f', '#9be000', '#21b573', '#2ec4f1', '#2f6bff', '#9b6bff', '#ff4f9a', '#ffffff', '#c9b28f', '#1c1f2e'];
@@ -211,13 +231,9 @@ export class Game {
   pickFirst(p) {
     this.useStudio();
     const rng = new RNG('first:' + p.id);
-    const pool = rng.shuffle(['galaxy', 'lava', 'steel', 'planet', 'catseye', 'eye', 'disco', 'swirl']);
-    const styles = ['ink', pool[0], 'voxel', pool[1], pool[2]];
-    const defs = styles.map((s, i) => {
-      const d = makeMarble(s, {}, rng.int(0, 1e6) + i);
-      if (s === 'planet') d.knobs.p0 = rng.int(0, 3);
-      return d;
-    });
+    const pool = rng.shuffle(['galaxy', 'lava', 'chrome', 'earth', 'catseye', 'eyeball', 'disco', 'swirl', 'smiley', 'football', 'dragon', 'neon', 'heart', 'sunball']);
+    const skins = ['ink', pool[0], 'bricks', pool[1], pool[2]];
+    const defs = skins.map((k, i) => fromSkin(k, {}, rng.int(0, 1e6) + i));
     let sel = 0;
     this.studio.lineup(defs, sel);
     const nm = h('div', { class: 'nm' });
@@ -225,9 +241,8 @@ export class Game {
     const stats = h('div', { class: 'stats' });
     const show = () => {
       const d = defs[sel];
-      const st = STYLES[d.style];
-      nm.textContent = st.label;
-      blurb.textContent = st.blurb;
+      nm.textContent = SKINS[d.skin].label;
+      blurb.textContent = BLURBS[d.skin] || '';
       stats.innerHTML = '';
       const ms = marbleStats(d);
       for (const [k, lab] of STAT_LABELS) stats.appendChild(h('div', { class: 'stat' }, h('div', { class: 'lab' }, lab), h('div', { class: 'bar' }, h('i', { vars: { '--v': ms[k] } }))));
@@ -389,12 +404,12 @@ export class Game {
       info.innerHTML = '';
       if (sel) {
         const rec = sel.record || { races: 0, wins: 0 };
-        const st = STYLES[sel.style];
+        const skinLabel = SKINS[sel.skin]?.label || 'Marble';
         info.append(
           h(
             'div',
             { class: 'row', style: { flexWrap: 'wrap' } },
-            h('div', { class: 'grow' }, h('h2', null, sel.name), h('p', { style: { fontWeight: 700, opacity: 0.8 } }, `${st.label} · ${SIZES[sel.size].label} · ${rec.races} race${rec.races === 1 ? '' : 's'}, ${rec.wins} win${rec.wins === 1 ? '' : 's'}`)),
+            h('div', { class: 'grow' }, h('h2', null, sel.name), h('p', { style: { fontWeight: 700, opacity: 0.8 } }, `${skinLabel} · ${SIZES[sel.size].label} · ${rec.races} race${rec.races === 1 ? '' : 's'}, ${rec.wins} win${rec.wins === 1 ? '' : 's'}`)),
             h('button', { class: 'btn small plastic yellow tap', onclick: () => this.setup([sel]) }, icon('flag'), 'Race it'),
             h('button', { class: 'btn small plastic tap', onclick: () => this.workshop(sel) }, icon('pencil'), 'Change'),
             sel.id !== p.favorite ? h('button', { class: 'btn small plastic white tap', onclick: () => { p.favorite = sel.id; store.updateMarble(p, sel); render(); } }, icon('star'), 'Favourite') : null,
@@ -424,125 +439,16 @@ export class Game {
   // ------------------------------------------------------------ workshop
   workshop(orig) {
     const p = store.profile();
-    this.useStudio();
-    const isNew = !orig;
-    let def = orig ? JSON.parse(JSON.stringify(orig)) : randomMarble('ws' + Date.now());
-    if (isNew) def.name = randomName(new RNG(Math.random()));
-    this.studio.single(def, { color: hexNum(p.color) });
-    let tab = 'style';
-    const body = h('div', { class: 'scroll', style: { minHeight: '9rem' } });
-    const tabs = h('div', { class: 'tabs' });
-    const statsRow = h('div', { class: 'stats', style: { display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: '8px' } });
-    const update = (rebuild = true) => {
-      if (rebuild) this.studio.swap(def);
-      statsRow.innerHTML = '';
-      const ms = marbleStats(def);
-      for (const [k, lab] of STAT_LABELS) statsRow.appendChild(h('div', { class: 'stat' }, h('div', { class: 'lab' }, lab), h('div', { class: 'bar', style: { background: 'rgba(255,255,255,0.15)' } }, h('i', { vars: { '--v': ms[k] }, style: { background: 'var(--gate)' } }))));
-    };
-    const TABS = [['style', 'Style'], ['colors', 'Colours'], ['inside', 'Details'], ['size', 'Size & stuff'], ['name', 'Name']];
-    const drawTabs = () => {
-      tabs.innerHTML = '';
-      for (const [k, lab] of TABS) {
-        if (k === 'inside' && !STYLES[def.style].knobs.length) continue;
-        tabs.appendChild(h('button', { class: k === tab ? 'on' : '', onclick: () => { tab = k; drawTabs(); drawBody(); } }, lab));
-      }
-    };
-    const drawBody = () => {
-      body.innerHTML = '';
-      const st = STYLES[def.style];
-      if (tab === 'style') {
-        const g = h('div', { class: 'styles-grid' });
-        for (const s of STYLE_ORDER) {
-          const sample = makeMarble(s, { colors: STYLES[s].family === 'glass' && (s === 'ink' || s === 'opal') ? undefined : def.colors }, 3);
-          g.appendChild(
-            h('div', { class: 'style-tile tap' + (s === def.style ? ' on' : ''), onclick: () => {
-              const fresh = makeMarble(s, { colors: sample.colors, size: s === 'voxel' ? 'mini' : def.size === 'mini' && def.style === 'voxel' ? 'std' : def.size, name: def.name, id: def.id }, def.seed);
-              fresh.record = def.record;
-              fresh.material = STYLES[s].material;
-              def = fresh;
-              this.sound.pop();
-              update();
-              drawTabs();
-              drawBody();
-            } }, chipFor(this.app, sample), h('span', null, STYLES[s].label)),
-          );
-        }
-        body.appendChild(g);
-      } else if (tab === 'colors') {
-        const names = st.family === 'glass' ? ['Colour one', 'Colour two', 'Colour three'] : ['Main', 'Second', 'Third'];
-        const used = colorSlots(def.style);
-        used.forEach((slot) => {
-          const row = h('div', { class: 'colorrow' }, h('div', { class: 'lab' }, names[slot]));
-          for (const c of SWATCHES) {
-            row.appendChild(h('button', { class: 'swatch' + (def.colors[slot] === c ? ' on' : ''), vars: { '--c': c }, 'aria-label': c, onclick: () => { def.colors[slot] = c; update(); drawBody(); } }));
-          }
-          body.appendChild(row);
-        });
-        if (st.family === 'glass') {
-          const row = h('div', { class: 'colorrow' }, h('div', { class: 'lab' }, 'Glass'));
-          for (const c of TINTS) row.appendChild(h('button', { class: 'swatch' + (def.tint === c ? ' on' : ''), vars: { '--c': c }, 'aria-label': 'glass ' + c, onclick: () => { def.tint = c; update(); drawBody(); } }));
-          body.appendChild(row);
-        }
-        if (!used.length && st.family !== 'glass') body.appendChild(h('p', null, 'This style picks its own colours. Try the Details tab.'));
-      } else if (tab === 'inside') {
-        for (const [k, lab, lo, hi] of st.knobs) {
-          const inp = h('input', { type: 'range', min: lo, max: hi, step: (hi - lo) / 100, value: def.knobs[k] ?? lo });
-          inp.oninput = () => {
-            def.knobs[k] = +inp.value;
-            this.studio.views[0] && this._liveKnob(def);
-          };
-          inp.onchange = () => update();
-          body.appendChild(h('div', { class: 'slider' }, h('div', { class: 'lab' }, lab), inp));
-        }
-        body.appendChild(h('button', { class: 'btn small plastic white tap', style: { alignSelf: 'flex-start', marginTop: '6px' }, onclick: () => { def.seed = Math.floor(Math.random() * 1000); update(); } }, icon('dice'), 'Mix it up'));
-      } else if (tab === 'size') {
-        const sizes = h('div', { class: 'seg' });
-        for (const k of Object.keys(SIZES)) sizes.appendChild(h('button', { class: def.size === k ? 'on' : '', onclick: () => { def.size = k; update(false); drawBody(); } }, SIZES[k].label));
-        const mats = h('div', { class: 'seg' });
-        for (const k of Object.keys(MATERIALS)) mats.appendChild(h('button', { class: def.material === k ? 'on' : '', onclick: () => { def.material = k; update(false); drawBody(); } }, MATERIALS[k].label, h('small', null, matNote(k))));
-        body.append(h('h3', null, 'How big'), sizes, h('h3', { style: { marginTop: '8px' } }, 'Made of'), mats);
-      } else if (tab === 'name') {
-        const inp = h('input', { type: 'text', maxlength: 16, value: def.name, style: { fontFamily: 'var(--display)', fontSize: '2rem', padding: '0.2em 0.4em', borderRadius: '14px', border: '0', width: '100%' } });
-        inp.oninput = () => (def.name = inp.value.slice(0, 16));
-        body.append(h('div', { class: 'row' }, inp, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Another name', onclick: () => { def.name = randomName(new RNG(Math.random())); inp.value = def.name; } }, icon('dice'))));
-      }
-    };
-    const save = () => {
-      def.name = (def.name || '').trim() || randomName(new RNG(Math.random()));
-      store.updateMarble(p, def);
-      this.sound.pop();
-      this.announcer.say(isNew ? `${def.name} joins the bag!` : `${def.name} looks great!`);
-      this.bag(def.id);
-    };
-    const surprise = () => {
-      const r = randomMarble('s' + Math.random());
-      r.id = def.id;
-      r.name = def.name;
-      r.record = def.record;
-      def = r;
-      this.sound.pop();
-      update();
-      drawTabs();
-      drawBody();
-    };
-    update(false);
-    drawTabs();
-    drawBody();
-    const scr = h(
-      'div',
-      { class: 'screen' },
-      h('div', { class: 'top' }, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Back', onclick: () => (isNew ? this.home() : this.bag(orig.id)) }, icon('back')), h('h2', { class: 'shadowtext' }, isNew ? 'New marble' : 'Change it'), h('div', { class: 'grow' }), h('button', { class: 'btn small plastic white tap', onclick: surprise }, icon('dice'), 'Surprise me')),
-      h('div', { class: 'sheet night' }, tabs, body, statsRow, h('div', { class: 'row' }, h('div', { class: 'grow' }), h('button', { class: 'btn plastic yellow tap', onclick: save }, icon('check'), isNew ? 'Put it in the bag' : 'Save'))),
-    );
-    this.showScreen(scr);
-  }
-
-  _liveKnob(def) {
-    const v = this.studio.views[0];
-    if (!v || !v.mat.uniforms) return;
-    const k = def.knobs;
-    v.mat.uniforms.uP.value.set(k.p0 ?? 0, k.p1 ?? 0, k.p2 ?? 1, k.p3 ?? 0);
-    if (k.glow !== undefined) v.mat.uniforms.uGlow.value = k.glow;
+    openWorkshop(this, orig, {
+      profileColor: hexNum(p.color),
+      onBack: () => (orig ? this.bag(orig.id) : this.home()),
+      onSave: (def, isNew) => {
+        store.updateMarble(p, def);
+        this.sound.pop();
+        this.announcer.say(isNew ? `${def.name} joins the bag!` : `${def.name} looks great!`);
+        this.bag(def.id);
+      },
+    });
   }
 
   // ------------------------------------------------------------ setup
@@ -585,8 +491,17 @@ export class Game {
     };
     const drawTracks = () => {
       tracks.innerHTML = '';
-      const row = (id, name, sub) =>
-        h('div', { class: 'track-row tap' + (trackSel === id ? ' on' : ''), onclick: () => { trackSel = id; this.sound.pop(); drawTracks(); } }, icon(id === 'new' ? 'dice' : 'track'), h('div', null, h('div', { class: 'tn' }, name), h('div', { class: 'ts' }, sub)));
+      const row = (id, name, sub) => {
+        const del = id === 'new' ? null : h('button', { class: 'track-del', 'aria-label': `Delete ${name}`, onclick: (e) => {
+          e.stopPropagation();
+          if (!confirm(`Delete the track "${name}"? You can't get it back.`)) return;
+          store.removeTrack(p, id);
+          if (trackSel === id) trackSel = p.tracks[0] ? p.tracks[0].id : 'new';
+          this.sound.pop();
+          drawTracks();
+        } }, icon('trash'));
+        return h('div', { class: 'track-row tap' + (trackSel === id ? ' on' : ''), onclick: () => { trackSel = id; this.sound.pop(); drawTracks(); } }, icon(id === 'new' ? 'dice' : 'track'), h('div', { class: 'grow' }, h('div', { class: 'tn' }, name), h('div', { class: 'ts' }, sub)), del);
+      };
       tracks.appendChild(row('new', 'A brand-new track', 'Made up just now, never raced'));
       for (const t of p.tracks) tracks.appendChild(row(t.id, t.name, t.best ? `Record ${fmtTime(t.best.time)} by ${t.best.name}` : 'No record yet'));
     };
@@ -707,12 +622,25 @@ export class Game {
     // fill in the numbers after the names
     awards.children[0].lastChild.append(h('b', null, `${Math.round(fastest.topSpeed * 3.6)} km/h`));
     const won = win.mine;
-    const keepBtn = won ? h('button', { class: 'btn plastic pink tap', onclick: () => this.keepsies(results, o, track) }, icon('star'), "Winner's pick") : null;
+    // the prize: a marble nobody on this device owns yet
+    const owned = new Set(store.allMarbles().map((x) => x.def.id));
+    const prizes = results.filter((r) => !r.mine && !owned.has(r.def.id));
+    const canPick = won && prizes.length > 0;
     const headK = won ? 'You won!' : myBest ? `${myBest.def.name} came ${ordinal(myBest.place).join('')}` : 'Race over';
+    const prize = canPick
+      ? h(
+          'button',
+          { class: 'prize plastic pink tap', onclick: () => this.keepsies(results, o, track) },
+          h('div', { class: 'prize-chips' }, prizes.slice(0, 5).map((r) => chipFor(this.app, r.def))),
+          h('div', { class: 'prize-text' }, h('div', { class: 't' }, "Winner's pick!"), h('div', { class: 's' }, 'Choose a marble from this race to keep')),
+          icon('next'),
+        )
+      : null;
     const scr = h(
       'div',
       { class: 'screen' },
       h('div', { class: 'results-head' }, h('div', { class: 'k shadowtext' }, headK), h('h1', null, `${win.def.name} wins!`)),
+      prize,
       h(
         'div',
         { class: 'results-panel plastic night panel' },
@@ -721,7 +649,6 @@ export class Game {
         h(
           'div',
           { class: 'row', style: { flexWrap: 'wrap', justifyContent: 'flex-end' } },
-          keepBtn,
           h('div', { class: 'grow' }),
           h('button', { class: 'btn plastic white tap', onclick: () => this.home() }, icon('home'), 'Home'),
           h('button', { class: 'btn plastic tap', onclick: () => this.setup(o.picked) }, icon('track'), 'New race'),
@@ -730,51 +657,65 @@ export class Game {
       ),
     );
     this.showScreen(scr);
-    if (won) this.announcer.say(`${win.def.name} wins! You get the winner's pick!`, 2);
+    if (canPick) this.announcer.say(`${win.def.name} wins! You get the winner's pick!`, 2);
+    else if (won) this.announcer.say(`${win.def.name} wins!`, 2);
   }
 
   // the winner keeps one marble from the race
   keepsies(results, o, track) {
     const p = o.profile;
-    const others = results.filter((r) => !r.mine).map((r) => r.def);
-    if (!others.length) return;
-    const grid = h('div', { class: 'bag-grid' });
-    let sel = others[0];
-    this.studio.single(sel, { color: 0xff4f9a });
-    const draw = () => {
-      grid.innerHTML = '';
-      for (const d of others) {
-        grid.appendChild(h('div', { class: 'bag-item tap' + (d === sel ? ' on' : ''), onclick: () => { sel = d; this.sound.pop(); this.studio.single(d, { color: 0xff4f9a }); draw(); } }, chipFor(this.app, d), h('div', { class: 'nm' }, d.name)));
+    const owned = new Set(store.allMarbles().map((x) => x.def.id));
+    const others = results.filter((r) => !r.mine && !owned.has(r.def.id)).map((r) => r.def);
+    if (!others.length) return this.results(results, o, track);
+    // the prizes up on pedestals; tap one to look, then keep it
+    let sel = 0;
+    const shown = others.slice(0, 6);
+    this.studio.lineup(shown, 0);
+    const nm = h('div', { class: 'nm' });
+    const sub = h('div', { class: 'blurb' });
+    const show = () => {
+      const d = shown[sel];
+      nm.textContent = d.name;
+      sub.textContent = (SKINS[d.skin]?.label || 'Marble') + ' · ' + (SIZES[d.size]?.label || '');
+      this.studio.select(sel);
+    };
+    this.studio.onTap = (i) => {
+      if (i >= 0) {
+        sel = i;
+        this.sound.pop();
+        show();
       }
     };
-    draw();
     const take = () => {
-      const copy = JSON.parse(JSON.stringify(sel));
+      const copy = JSON.parse(JSON.stringify(shown[sel]));
       copy.id = 'm' + Date.now().toString(36);
       copy.record = { races: 0, wins: 0, podiums: 0, best: null };
       store.addMarble(p, copy);
+      this.sound.fanfare();
       this.announcer.say(`${copy.name} is yours!`, 2);
       this.bag(copy.id);
+    };
+    const move = (d) => {
+      sel = (sel + d + shown.length) % shown.length;
+      this.sound.pop();
+      show();
     };
     const scr = h(
       'div',
       { class: 'screen' },
-      h('div', { class: 'top' }, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Back', onclick: () => this.results(results, o, track) }, icon('back')), h('h2', { class: 'shadowtext' }, "Winner's pick: keep one!")),
-      h('div', { class: 'sheet night' }, h('div', { class: 'scroll' }, grid), h('div', { class: 'row' }, h('div', { class: 'grow' }), h('button', { class: 'btn plastic yellow tap', onclick: take }, icon('check'), 'Keep it'))),
+      h('div', { class: 'top' }, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Back', onclick: () => this.results(results, o, track) }, icon('back'))),
+      h('div', { class: 'ask' }, h('h1', { class: 'shadowtext' }, "Winner's pick!"), h('p', { class: 'shadowtext' }, 'Tap the marble you want to keep')),
+      h('div', { class: 'pick-arrows' }, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Previous', onclick: () => move(-1) }, icon('back')), h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Next', onclick: () => move(1) }, icon('next'))),
+      h(
+        'div',
+        { class: 'bottom', style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
+        h('div', { class: 'pick-card plastic white panel' }, nm, sub),
+        h('div', { class: 'center' }, h('button', { class: 'btn big plastic pink tap', onclick: take }, icon('star'), 'Keep this one!')),
+      ),
     );
     this.showScreen(scr);
+    show();
   }
-}
-
-// which colour slots a style actually uses
-function colorSlots(style) {
-  return {
-    catseye: [0, 1], swirl: [0, 1, 2], galaxy: [0, 1], lava: [0, 1], figure: [0], solid: [0, 1], pearl: [0], steel: [0], agate: [0, 1, 2], eye: [0], wood: [0], candy: [0, 1], disco: [0], confetti: [0], voxel: [0, 1, 2],
-  }[style] || [];
-}
-
-function matNote(k) {
-  return { glass: 'all-rounder', crystal: 'smooth', steel: 'heavy', rubber: 'bouncy', wood: 'light', stone: 'solid', shell: 'hollow', brick: 'rattly' }[k] || '';
 }
 
 function shade(hex) {

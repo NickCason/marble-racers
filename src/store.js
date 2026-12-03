@@ -1,6 +1,8 @@
 // Everything saved on this device: racers (kid profiles), each with their own
 // bag of marbles and their tracks, plus settings. localStorage, versioned.
 
+import { upgradeDef } from './marbles/catalog.js';
+
 const KEY = 'marble-racers-v1';
 
 const DEFAULT = () => ({
@@ -18,7 +20,11 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw);
-      if (s && s.v === 1) return { ...DEFAULT(), ...s, settings: { ...DEFAULT().settings, ...(s.settings || {}) } };
+      if (s && s.v === 1) {
+        // older marble designs become the new kind
+        for (const p of s.profiles || []) p.marbles = (p.marbles || []).map(upgradeDef);
+        return { ...DEFAULT(), ...s, settings: { ...DEFAULT().settings, ...(s.settings || {}) } };
+      }
     }
   } catch (e) {
     console.warn('store: could not read saved data', e);
@@ -88,6 +94,10 @@ export const store = {
     if (profile.tracks.length > 40) profile.tracks.length = 40;
     save();
     return track;
+  },
+  removeTrack(profile, id) {
+    profile.tracks = profile.tracks.filter((t) => t.id !== id);
+    save();
   },
   // all marbles from every racer on this device (siblings can race together)
   allMarbles() {

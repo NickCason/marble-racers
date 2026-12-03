@@ -5,6 +5,7 @@
 import { h, icon, ordinal, fmtTime } from './dom.js';
 import { chipFor } from '../marbles/thumbs.js';
 import { marbleStats } from '../marbles/physics.js';
+import { swatchOf, upgradeDef } from '../marbles/catalog.js';
 
 const ROW = 2.05 * 16 + 3; // px per tower row (approx; recomputed from layout)
 
@@ -221,9 +222,7 @@ function prettyFeature(label) {
 }
 
 export function dotColor(def) {
-  if (def.style === 'ink') return 'conic-gradient(#ff4d5e, #ffd23f, #3ccf6e, #2fb8ff, #b05cff, #ff4d5e)';
-  if (def.style === 'voxel') return 'conic-gradient(#e3000b 0 25%, #ffd500 0 50%, #00a650 0 75%, #0090ff 0)';
-  return def.colors?.[0] || '#fff';
+  return swatchOf(upgradeDef(def));
 }
 
 export { prettyFeature };

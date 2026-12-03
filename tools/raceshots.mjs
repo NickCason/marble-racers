@@ -11,7 +11,7 @@ const ctx = await browser.newContext(phone ? { ...devices[phone] } : { viewport:
 const page = await ctx.newPage();
 const logs = [];
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message));
-page.on('console', (m) => { if (m.type() === 'error') logs.push('[error] ' + m.text().slice(0, 300)); });
+page.on('console', (m) => { const t = m.text(); if (m.type() === 'error' || /GL_INVALID|CONTEXT_LOST|context lost/i.test(t)) logs.push('[' + m.type() + '] ' + t.slice(0, 300)); });
 try {
   await page.goto(URL0 + '?shot', { timeout: 30000 });
   await page.evaluate(() => localStorage.clear());

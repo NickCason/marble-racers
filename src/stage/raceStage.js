@@ -6,12 +6,13 @@ import { Environment } from '../render/env.js';
 import { World } from '../physics/world.js';
 import { generateTrack } from '../track/generator.js';
 import { TrackView, CUT } from '../render/trackView.js';
+import { GlassPass } from '../render/glassPass.js';
 import { MarbleView } from '../render/marbleView.js';
 import { Race } from '../race/race.js';
 import { Director } from '../race/director.js';
 import { Hud, prettyFeature } from '../ui/hud.js';
 import { RNG } from '../rng.js';
-import { ordinal } from '../ui/dom.js';
+import { ordinal, h } from '../ui/dom.js';
 
 const SAY_FEATURE = {
   'THE SPIRAL': 'Down the spiral!',
@@ -40,7 +41,10 @@ export class RaceStage {
     this.env = new Environment(app.renderer, this.scene, sky);
     this.world = new World();
     this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium' });
-    this.trackView = new TrackView(this.scene, this.track, this.world);
+    this.trackView = new TrackView(this.scene, this.track, this.world, this.env);
+    this.glass = new GlassPass(app.renderer, 0.5);
+    GlassPass.prepCamera(this.camera);
+    GlassPass.prepSun(this.env.sun);
     // the draw: shuffle grid positions
     const order = cfg.defs.map((_, i) => i);
     const drawRng = new RNG('draw:' + cfg.seed + ':' + Date.now());
@@ -56,6 +60,9 @@ export class RaceStage {
     this.mine = cfg.mine || new Set();
     this.director = new Director(this.camera, app.canvas, this.track, this.world);
     this.paused = false;
+    this.cutCheck = 0;
+    this.cutAmt = 0;
+    this.blocked = false;
     this.hud = new Hud(game, this.race, {
       mine: this.mine,
       camera: game.store.settings.camera || 'tv',
@@ -67,7 +74,6 @@ export class RaceStage {
       onPause: (p) => this.setPaused(p),
       onQuit: () => cfg.onQuit && cfg.onQuit(),
     });
-    game.showScreen(this.hud.root);
     this.speed = 1;
     this.acc = 0;
     this.phase = 'intro';
@@ -81,10 +87,34 @@ export class RaceStage {
     this.focusOn(this.defaultFocus(), false);
     this.setCamera(game.store.settings.camera || 'tv', false);
     this.director.startIntro(cfg.introDur ?? 6.5);
-    this.hud.showIntro(this.track.name, cfg.ownerName);
     game.sound.unlock();
-    game.announcer.say(cfg.ownerName ? `Welcome to ${this.track.name}! ${cfg.ownerName}'s very own track!` : `Welcome to ${this.track.name}!`, 2);
     this._raycast = new THREE.Raycaster();
+    // every marble's program compiles in the background before the first
+    // frame: compiling a dozen at once on the main thread freezes the page,
+    // and a long enough freeze makes the browser reset the GPU
+    this.ready = false;
+    this.disposed = false;
+    game.showScreen(h('div', { class: 'screen' }, h('div', { class: 'building plastic green panel' }, h('h2', null, 'Marbles to the start line'), h('div', { class: 'lane' }, h('div', { class: 'fill', style: { width: '100%' } }), h('div', { class: 'roll' })))));
+    this.prepare().then(() => this.begin());
+  }
+
+  async prepare() {
+    const r = this.app.renderer;
+    try {
+      const done = r.compileAsync(this.scene, this.camera);
+      await Promise.race([done, new Promise((res) => setTimeout(res, 15000))]);
+    } catch (e) {
+      console.warn('race: precompile failed', e);
+    }
+  }
+
+  begin() {
+    if (this.disposed) return;
+    const { game, cfg } = this;
+    this.ready = true;
+    game.showScreen(this.hud.root);
+    this.hud.showIntro(this.track.name, cfg.ownerName);
+    game.announcer.say(cfg.ownerName ? `Welcome to ${this.track.name}! ${cfg.ownerName}'s very own track!` : `Welcome to ${this.track.name}!`, 2);
   }
 
   defaultFocus() {
@@ -185,6 +215,7 @@ export class RaceStage {
   // ------------------------------------------------------------ frame
   update(dt) {
     const race = this.race;
+    if (!this.ready) return;
     if (this.paused) {
       this.director.update(dt * 0.0001, null);
       return;
@@ -269,13 +300,22 @@ export class RaceStage {
     // camera + sun shadow box
     const pack = this._pack();
     this.director.update(dt, pack);
-    // cut away whatever track is between the camera and the watched pack
-    const cutting = this.phase !== 'intro' && this.focus && !this.director.hold;
-    CUT.uCutOn.value = cutting ? 1 : 0;
-    if (cutting) {
+    // a see-through window in track that blocks the watched marble - only
+    // while it really is blocked (checked a few times a second)
+    const canCut = this.phase !== 'intro' && this.focus && !this.director.hold && this.director.mode !== 'pov';
+    this.cutCheck -= dt;
+    if (canCut && this.cutCheck <= 0) {
+      this.cutCheck = 0.15;
+      _w.set(this.focus.ball.px, this.focus.ball.py + 0.2, this.focus.ball.pz);
+      this.blocked = !this.director._clear(this.camera.position, _w);
+    }
+    const want = canCut && this.blocked ? 1 : 0;
+    this.cutAmt += (want - this.cutAmt) * Math.min(1, dt * 5);
+    CUT.uCutOn.value = this.cutAmt > 0.02 ? this.cutAmt : 0;
+    if (CUT.uCutOn.value) {
       CUT.uCutCam.value.copy(this.camera.position);
-      const c = pack && pack.n > 1 ? pack.c : _v.set(this.focus.ball.px, this.focus.ball.py, this.focus.ball.pz);
-      CUT.uCutTarget.value.set(c.x, c.y, c.z, Math.min(4, (pack ? pack.r : 1) + 0.6));
+      const c = _v.set(this.focus.ball.px, this.focus.ball.py, this.focus.ball.pz);
+      CUT.uCutTarget.value.set(c.x, c.y, c.z, Math.min(2.5, (pack ? pack.r * 0.6 : 0.8) + 0.5));
     }
     const tgt = this.focus ? _v.set(this.focus.ball.px, this.focus.ball.py, this.focus.ball.pz) : this.director.look;
     this.env.follow(this.phase === 'intro' ? this.director.look : tgt, this.director.mode === 'free' || this.phase === 'intro' ? 46 : 24);
@@ -375,11 +415,20 @@ export class RaceStage {
   }
 
   render(r) {
+    if (!this.ready) {
+      r.setRenderTarget(null);
+      r.clear();
+      return;
+    }
+    this.glass.setSize(this.app.width, this.app.height);
+    this.glass.render(this.scene, this.camera);
     r.render(this.scene, this.camera);
   }
 
   dispose() {
+    this.disposed = true;
     CUT.uCutOn.value = 0;
+    this.glass.dispose();
     this.director.dispose();
     for (const v of this.views) v.dispose();
     this.game.sound.silenceRoll();
@@ -395,6 +444,7 @@ function escapeHtml(s) {
 }
 
 const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _probe = { px: 0, py: 0, pz: 0, r: 0.18, id: -55 };
 const _hit = { n: 0 };

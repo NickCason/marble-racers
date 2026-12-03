@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Environment } from './render/env.js';
+import { GlassPass } from './render/glassPass.js';
 import { MarbleView } from './render/marbleView.js';
-import { STYLE_ORDER, makeMarble, randomMarble } from './marbles/catalog.js';
+import { SKIN_ORDER, SKINS, makeMarble, randomMarble, fromSkin } from './marbles/catalog.js';
 
 export function showroom(qs) {
   const canvas = document.getElementById('view');
@@ -15,7 +16,10 @@ export function showroom(qs) {
   const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 500);
   const env = new Environment(renderer, scene, qs.get('sky') || 'day');
   env.ground.visible = false;
-  env.buildEnvMap(null, 0xdfe6ef); // a light studio floor in the reflections
+  env.buildEnvMap(null, 0xc9d1de, true); // a photo studio in the reflections
+  const glass = new GlassPass(renderer, 0.5);
+  GlassPass.prepCamera(camera);
+  GlassPass.prepSun(env.sun);
   // a soft studio floor
   const floor = new THREE.Mesh(new THREE.CircleGeometry(40, 64), new THREE.MeshStandardMaterial({ color: 0xe9eef5, roughness: 0.6 }));
   floor.rotation.x = -Math.PI / 2;
@@ -49,13 +53,13 @@ export function showroom(qs) {
     loop();
     return;
   }
-  const which = qs.get('styles') ? qs.get('styles').split(',') : STYLE_ORDER;
+  const which = qs.get('styles') ? qs.get('styles').split(',') : qs.get('cat') ? SKIN_ORDER.filter((k) => SKINS[k].cat === qs.get('cat')) : SKIN_ORDER;
   const random = qs.has('random');
   const cols = +(qs.get('cols') || 5);
   const gap = 1.35;
   const views = [];
   which.forEach((style, i) => {
-    const def = random ? randomMarble('show' + i) : makeMarble(style, { size: 'std' }, 7 + i);
+    const def = random ? randomMarble('show' + i) : fromSkin(style, { size: 'std' }, 7 + i);
     const v = new MarbleView(def, env);
     v.setRadius(0.5);
     const row = Math.floor(i / cols), col = i % cols;
@@ -70,7 +74,7 @@ export function showroom(qs) {
     x.fillStyle = '#1c2233';
     x.font = '700 26px system-ui, sans-serif';
     x.textAlign = 'center';
-    x.fillText(random ? def.name : def.style === 'voxel' ? 'Brick Ball' : labelOf(style), 128, 32);
+    x.fillText(random ? def.name : SKINS[style]?.label || style, 128, 32);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.225), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
@@ -101,6 +105,8 @@ export function showroom(qs) {
       v.tick(t, 3);
     });
     controls.update();
+    glass.setSize(innerWidth, innerHeight);
+    glass.render(scene, camera);
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }

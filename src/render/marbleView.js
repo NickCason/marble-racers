@@ -1,12 +1,14 @@
 // A marble on screen: the shader sphere (or the brick ball), placed and
-// turned from its physics ball every frame.
+// turned from its physics ball every frame. Every shader marble shares ONE
+// program; a design is just uniform values, so editing is instant.
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { marbleVert, marbleFrag } from './marbleShader.js';
-import { STYLES } from '../marbles/catalog.js';
+import { shaderParams, upgradeDef } from '../marbles/catalog.js';
 import { SIZES } from '../marbles/physics.js';
+import { GLASS_U, GLASS_LAYER } from './glassPass.js';
 
 let _sphere = null;
 function sphereGeo() {
@@ -14,27 +16,48 @@ function sphereGeo() {
   return _sphere;
 }
 
-const LEGO = ['#e3000b', '#ff8a00', '#ffd500', '#00a650', '#0090ff', '#7b3fbf', '#ff4fa3', '#9be000'];
+const RAINBOW = ['#e3000b', '#ff8a00', '#ffd500', '#00a650', '#0090ff', '#7b3fbf'];
+const MIX = ['#e3000b', '#ff8a00', '#ffd500', '#00a650', '#0090ff', '#7b3fbf', '#ff4fa3', '#9be000'];
+
+// 2D shapes for brick pixel art (front face, x/y in -1..1)
+function heartAt(x, y) {
+  const yy = y * 1.2 + 0.18;
+  const xx = Math.abs(x) * 1.2;
+  return (xx * xx + yy * yy - 0.42) ** 3 - xx * xx * yy * yy * yy < 0;
+}
+function starAt(x, y) {
+  const a = Math.atan2(x, y);
+  const r = Math.hypot(x, y);
+  const k = Math.PI / 5;
+  const m = Math.abs((((a + k) % (2 * k)) + 2 * k) % (2 * k) - k);
+  // spikes: radius falls from 0.85 at a point to 0.38 between points
+  return r < 0.38 + 0.47 * Math.max(0, 1 - m / k) ** 1.6;
+}
+function smileyAt(x, y) {
+  const eye = Math.hypot(x + 0.33, y - 0.3) < 0.17 || Math.hypot(x - 0.33, y - 0.3) < 0.17;
+  const r = Math.hypot(x, y + 0.02);
+  const mouth = r > 0.4 && r < 0.62 && y < -0.1;
+  return eye || mouth;
+}
 
 // Brick ball geometry: the surface voxels of a sphere, each a rounded brick
-// with a stud on its outward face, coloured per brick.
+// with a stud on its outward face, coloured per brick by the design.
 const _voxCache = new Map();
 export function voxelGeometry(def) {
-  const N = Math.round(def.knobs?.p1 ?? 4);
-  const mode = Math.round(def.knobs?.p0 ?? 0);
-  const key = N + ':' + mode + ':' + def.colors.join(',') + ':' + def.seed;
+  const bk = def.bricks || { mode: 'layers', n: 5, studs: true };
+  const N = Math.max(3, Math.min(8, Math.round(bk.n || 5)));
+  const key = JSON.stringify([N, bk.mode, bk.studs, def.colors.slice(0, 3), def.seed]);
   if (_voxCache.has(key)) return _voxCache.get(key);
   const s = 1 / N;
-  const inside = (i, j, k) => {
-    const x = (i + 0.5) * s, y = (j + 0.5) * s, z = (k + 0.5) * s;
-    return Math.hypot(x, y, z) <= 1 - s * 0.15;
-  };
+  const inside = (i, j, k) => Math.hypot((i + 0.5) * s, (j + 0.5) * s, (k + 0.5) * s) <= 1 - s * 0.15;
   const parts = [];
-  const box = new RoundedBoxGeometry(s * 0.94, s * 0.94, s * 0.94, 1, s * 0.14);
+  const box = new RoundedBoxGeometry(s * 0.985, s * 0.985, s * 0.985, 1, s * 0.1);
   const stud = new THREE.CylinderGeometry(s * 0.26, s * 0.26, s * 0.2, 12);
   const col = new THREE.Color();
+  const tmp = new THREE.Color();
   let rnd = (def.seed || 1) * 9301 + 49297;
-  const rand = () => ((rnd = (rnd * 9301 + 49297) % 233280) / 233280);
+  const rand = () => (rnd = (rnd * 9301 + 49297) % 233280) / 233280;
+  const C = def.colors;
   for (let i = -N; i < N; i++)
     for (let j = -N; j < N; j++)
       for (let k = -N; k < N; k++) {
@@ -42,31 +65,46 @@ export function voxelGeometry(def) {
         const surf = !inside(i + 1, j, k) || !inside(i - 1, j, k) || !inside(i, j + 1, k) || !inside(i, j - 1, k) || !inside(i, j, k + 1) || !inside(i, j, k - 1);
         if (!surf) continue;
         const cx = (i + 0.5) * s, cy = (j + 0.5) * s, cz = (k + 0.5) * s;
-        // colour
-        if (mode === 0) col.set(LEGO[(j + N) % 6]);
-        else if (mode === 1) col.set(LEGO[Math.floor(rand() * LEGO.length)]);
-        else col.set(def.colors[((i + j + k) % 3 + 3) % 3]);
+        const m = bk.mode;
+        if (m === 'layers') col.set(RAINBOW[(j + N) % 6]);
+        else if (m === 'random') col.set(MIX[Math.floor(rand() * MIX.length)]);
+        else if (m === 'stripes') col.set(C[(((i + k) % 3) + 3) % 3]);
+        else if (m === 'checker') col.set(C[(((i + j + k) % 2) + 2) % 2]);
+        else if (m === 'halves') col.set(cy > 0 ? C[0] : C[1]);
+        else if (m === 'fade') col.set(C[0]).lerp(tmp.set(C[1]), (cy + 1) / 2);
+        else if (m === 'solid') col.set(C[0]);
+        else {
+          // pixel art on the front (+z) face
+          const fx = cx / 0.92, fy = cy / 0.92;
+          const on = cz > 0.15 && (m === 'heart' ? heartAt(fx, fy) : m === 'star' ? starAt(fx, fy) : smileyAt(fx, fy));
+          col.set(on ? C[1] : C[0]);
+        }
         const b = box.clone();
         b.translate(cx, cy, cz);
         parts.push(paint(b, col));
-        // stud on the most outward face
-        const ax = Math.abs(cx), ay = Math.abs(cy), az = Math.abs(cz);
-        const st = stud.clone();
-        if (ay >= ax && ay >= az) {
-          st.translate(cx, cy + Math.sign(cy) * s * 0.55, cz);
-        } else if (ax >= az) {
-          st.rotateZ(Math.PI / 2);
-          st.translate(cx + Math.sign(cx) * s * 0.55, cy, cz);
-        } else {
-          st.rotateX(Math.PI / 2);
-          st.translate(cx, cy, cz + Math.sign(cz) * s * 0.55);
+        if (bk.studs !== false) {
+          const ax = Math.abs(cx), ay = Math.abs(cy), az = Math.abs(cz);
+          const st = stud.clone();
+          if (ay >= ax && ay >= az) st.translate(cx, cy + Math.sign(cy) * s * 0.55, cz);
+          else if (ax >= az) {
+            st.rotateZ(Math.PI / 2);
+            st.translate(cx + Math.sign(cx) * s * 0.55, cy, cz);
+          } else {
+            st.rotateX(Math.PI / 2);
+            st.translate(cx, cy, cz + Math.sign(cz) * s * 0.55);
+          }
+          parts.push(paint(st, col));
         }
-        parts.push(paint(st, col));
       }
+  // a solid core so it never looks hollow through the joins
+  const coreR = Math.max(0.2, 1 - s * 1.6);
+  const core = new THREE.IcosahedronGeometry(coreR, 3);
+  const dominant = bk.mode === 'layers' || bk.mode === 'random' ? new THREE.Color('#3a2a5a') : new THREE.Color(C[0]).multiplyScalar(0.55);
+  parts.push(paint(core, dominant));
   const g = mergeGeometries(parts);
-  // shrink so the ball's outline matches the physics sphere
   g.scale(0.93, 0.93, 0.93);
   _voxCache.set(key, g);
+  if (_voxCache.size > 60) _voxCache.delete(_voxCache.keys().next().value);
   return g;
 }
 
@@ -75,63 +113,150 @@ function paint(g, c) {
   const n = g.attributes.position.count;
   const a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b;
+    a[i * 3] = c.r;
+    a[i * 3 + 1] = c.g;
+    a[i * 3 + 2] = c.b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
 
-const _matCache = new Map();
+const col = (h) => new THREE.Color(h || '#ffffff');
 
 export function marbleMaterial(def, env) {
-  const st = STYLES[def.style] || STYLES.clear;
-  const defines = { ['PAT_' + st.pat]: 1, [st.family === 'glass' ? 'MR_GLASS' : 'MR_OPAQUE']: 1 };
-  const k = def.knobs || {};
-  const c = (h) => new THREE.Color(h);
-  const mat = new THREE.ShaderMaterial({
+  const mat = new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3,
     vertexShader: marbleVert,
-    fragmentShader: 'uniform mat4 modelMatrix;\n' + marbleFrag,
-    defines,
+    fragmentShader: marbleFrag,
+    defines: { MR_GLASS: 0, MR_PAT: 0, MR_INNER: 0 },
     uniforms: {
+      uOut: { value: 1 },
+      uExposure: { value: 1 },
       uEnv: { value: env.envMap },
       uEnvLod: { value: env.maxLod ?? 6 },
       uEnvI: { value: 1.0 },
       uSunDir: { value: env.sunDir.clone() },
       uSunCol: { value: new THREE.Color(env.cfg.sun).multiplyScalar(env.cfg.sunI * 0.55) },
-      uColA: { value: c(def.colors[0]) },
-      uColB: { value: c(def.colors[1]) },
-      uColC: { value: c(def.colors[2]) },
-      uTint: { value: c(def.tint || '#ffffff') },
-      uP: { value: new THREE.Vector4(k.p0 ?? 0, k.p1 ?? 0, k.p2 ?? 1, k.p3 ?? 0) },
-      uSeed: { value: (def.seed || 0) * 0.137 },
+      uType: { value: 0 },
+      uC: { value: [col(), col(), col(), col(), col(), col()] },
+      uTint: { value: col() },
+      uGrad: { value: new THREE.Vector4() },
+      uGradDir: { value: new THREE.Vector3(0, 1, 0) },
+      uGradC: { value: [col(), col(), col(), col(), col()] },
+      uGradP: { value: [0, 0.25, 0.5, 0.75, 1] },
+      uPat: { value: new THREE.Vector4() },
+      uPatCols: { value: new THREE.Vector4(1, 2, 3, 4) },
+      uInner: { value: new THREE.Vector4() },
+      uFin: { value: new THREE.Vector4() },
+      uFin2: { value: new THREE.Vector4() },
+      uGlitterCol: { value: col() },
+      uGlowCol: { value: col() },
+      uSeed: { value: 0 },
       uTime: { value: 0 },
       uLight: { value: 1 },
       uSteps: { value: 32 },
-      uGlow: { value: k.glow ?? 0.8 },
+      uBg: GLASS_U.uBg,
+      uBgOn: GLASS_U.uBgOn,
+      uBgLod: GLASS_U.uBgLod,
     },
   });
+  // the shader tone-maps for itself: linear into render targets (the glass
+  // background, thumbnails), finished colour onto the screen
+  mat.onBeforeRender = function (renderer) {
+    const u = this.uniforms;
+    u.uOut.value = renderer.getRenderTarget() ? 0 : renderer.toneMapping === THREE.NoToneMapping ? 2 : 1;
+    u.uExposure.value = renderer.toneMappingExposure;
+  };
+  applyDef(mat, def);
   return mat;
+}
+
+// write a design into a material's uniforms (no recompiling)
+export function applyDef(mat, def) {
+  const p = shaderParams(def);
+  const u = mat.uniforms;
+  // the kind, pattern and interior are compiled in (see marbleShader.js)
+  const glass = p.type > 0.5 ? 1 : 0;
+  const pat = glass ? 0 : p.pat[0];
+  const inner = glass ? p.inner[0] : 0;
+  const d = mat.defines;
+  if (d.MR_GLASS !== glass || d.MR_PAT !== pat || d.MR_INNER !== inner) {
+    mat.defines = { MR_GLASS: glass, MR_PAT: pat, MR_INNER: inner };
+    mat.needsUpdate = true;
+  }
+  u.uType.value = p.type;
+  for (let i = 0; i < 6; i++) u.uC.value[i].set(p.colors[i] || p.colors[p.colors.length - 1] || '#ffffff');
+  u.uTint.value.set(p.tint);
+  u.uGrad.value.set(...p.grad);
+  u.uGradDir.value.set(...p.gradDir).normalize();
+  for (let i = 0; i < 5; i++) {
+    const j = Math.min(i, p.gradC.length - 1);
+    u.uGradC.value[i].set(p.gradC[j] || '#ffffff');
+    u.uGradP.value[i] = i < p.gradP.length ? p.gradP[i] : 1;
+  }
+  u.uPat.value.set(...p.pat);
+  u.uPatCols.value.set(...p.patCols);
+  u.uInner.value.set(...p.inner);
+  u.uFin.value.set(...p.fin);
+  u.uFin2.value.set(...p.fin2);
+  u.uGlitterCol.value.set(p.glitterColor);
+  u.uGlowCol.value.set(p.glowColor);
+  u.uSeed.value = p.seed;
 }
 
 export class MarbleView {
   constructor(def, env, opts = {}) {
+    def = upgradeDef(def);
     this.def = def;
+    this.env = env;
     this.r = SIZES[def.size]?.r ?? 0.5;
     this.object = new THREE.Group();
     this.light = 1;
-    const st = STYLES[def.style];
-    if (st && st.family === 'voxel') {
-      this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.0 });
+    this.lightWant = 1;
+    this.baseY = 0;
+    this.fall = 0;
+    this.racer = null;
+    this.mat = null;
+    this.mesh = null;
+    this.voxel = false;
+    this.shadow = opts.shadow ?? true;
+    this._build();
+  }
+
+  _build() {
+    const def = this.def;
+    if (this.mesh) {
+      this.object.remove(this.mesh);
+      if (this.mat) this.mat.dispose();
+    }
+    if (def.type === 'bricks') {
+      const f = def.finish || {};
+      this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: f.rough ?? 0.32, metalness: f.metal ?? 0, emissive: new THREE.Color(f.glowColor || '#ffffff'), emissiveIntensity: (f.glow || 0) * 0.35 });
       this.mesh = new THREE.Mesh(voxelGeometry(def), this.mat);
       this.voxel = true;
     } else {
-      this.mat = marbleMaterial(def, env);
+      this.mat = marbleMaterial(def, this.env);
       this.mesh = new THREE.Mesh(sphereGeo(), this.mat);
       this.voxel = false;
     }
     this.mesh.scale.setScalar(this.r);
-    this.mesh.castShadow = opts.shadow ?? true;
+    this.mesh.castShadow = this.shadow;
+    // glass marbles stay out of the "what's behind" pass (they'd see themselves)
+    if (def.type === 'glass') this.mesh.layers.set(GLASS_LAYER);
     this.object.add(this.mesh);
+  }
+
+  // change the design in place (workshop); keeps the turn of the marble
+  setDef(def) {
+    const q = this.mesh.quaternion.clone();
+    const rebuild = def.type === 'bricks' || this.voxel;
+    this.def = def;
+    if (rebuild) this._build();
+    else {
+      applyDef(this.mat, def);
+      this.mesh.layers.set(def.type === 'glass' ? GLASS_LAYER : 0);
+    }
+    this.mesh.quaternion.copy(q);
   }
 
   setRadius(r) {
@@ -154,12 +279,11 @@ export class MarbleView {
     const u = this.mat.uniforms;
     u.uTime.value = t;
     u.uLight.value = this.light;
-    // fewer march steps when small on screen
-    u.uSteps.value = camDist > 25 ? 14 : camDist > 10 ? 22 : 34;
+    u.uSteps.value = camDist > 25 ? 14 : camDist > 10 ? 22 : 36;
   }
 
   dispose() {
-    this.mat.dispose();
+    if (this.mat) this.mat.dispose();
   }
 }
 
