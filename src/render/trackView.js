@@ -191,6 +191,7 @@ export class TrackView {
       else if (p.type === 'revolution') this.revolution(p);
       else if (p.type === 'plinko') this.plinko(p);
       else if (p.type === 'board') this.board(p);
+      else if (p.type === 'startplate') this.startPlate(p);
       else if (p.type === 'gate') this.gate(p);
       else if (p.type === 'posts') this.posts(p);
       else if (p.type === 'paddles') this.paddles(p);
@@ -339,6 +340,7 @@ export class TrackView {
       ring.rotation.x = Math.PI / 2;
       ring.position.set(p.cx, p.cy + Math.max(top.ay, top.by), p.cz);
       if (p.slime) this.slimeTank(p);
+      if (p.start) this.startIris(p);
       return;
     }
     const look = this.styleOf(p);
@@ -551,6 +553,226 @@ export class TrackView {
     cover.renderOrder = 2;
     cover.layers.set(GLASS_LAYER);
     grp.add(cover);
+  }
+
+  // The start (track/startgate.js): the plate with a pocket carved for each
+  // marble (a dish for a marble, a square seat for a brick cube) ringed in
+  // polished metal, its hinge, its lip, the rams that swing it up, the glass
+  // walls round it and legs under it. The plate turns with p.theta.
+  startPlate(p) {
+    const th = this.theme;
+    const O = p.O, U = p.U, V = p.V;
+    // fixed frame: x = U along the hinge, y = up, z = -V (the plate runs to -z)
+    const base = new THREE.Group();
+    base.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(U[0], 0, U[2]), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-V[0], 0, -V[2])));
+    base.position.set(O[0], O[1], O[2]);
+    this.group.add(base);
+    const pivot = new THREE.Group();
+    base.add(pivot);
+    const W = p.W, D = p.D, T = 0.24;
+    const plateM = plasticMat(new THREE.Color(th.colors[p.color % th.colors.length]).getHex(), th.finish);
+    const metalM = new THREE.MeshStandardMaterial({ color: 0xe8ebf0, roughness: 0.16, metalness: 1 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.45, metalness: 0.6 });
+    // the top: a fine grid with the pockets pressed into it; then a skirt
+    // down the sides and a bottom
+    const res = 0.05;
+    const nx = Math.ceil(W / res), nz = Math.ceil(D / res);
+    const pos = [], idx = [];
+    const depthAt = (x, zz) => {
+      // x across, v = -zz back from the hinge
+      const v = -zz;
+      for (const q of p.pockets) {
+        const du = x - q.u, dv = v - q.v;
+        if (q.cube) {
+          const hs = q.r * 0.92;
+          const m = Math.max(Math.abs(du), Math.abs(dv));
+          if (m < hs) {
+            const edge = Math.min(1, (hs - m) / 0.06);
+            return -q.dp * 1.25 * edge;
+          }
+        } else {
+          const d2 = du * du + dv * dv;
+          if (d2 < q.a * q.a) return q.Rc - q.dp - Math.sqrt(q.Rc * q.Rc - d2) <= 0 ? q.Rc - q.dp - Math.sqrt(q.Rc * q.Rc - d2) : 0;
+        }
+      }
+      return 0;
+    };
+    for (let i = 0; i <= nz; i++) {
+      const zz = -(D * i) / nz;
+      for (let j = 0; j <= nx; j++) {
+        const x = -W / 2 + (W * j) / nx;
+        pos.push(x, depthAt(x, zz), zz);
+      }
+    }
+    const row = nx + 1;
+    for (let i = 0; i < nz; i++)
+      for (let j = 0; j < nx; j++) {
+        const a = i * row + j;
+        idx.push(a, a + 1, a + row, a + 1, a + row + 1, a + row);
+      }
+    // skirt + bottom
+    const ring = [];
+    for (let j = 0; j <= nx; j++) ring.push(j);
+    for (let i = 1; i <= nz; i++) ring.push(i * row + nx);
+    for (let j = nx - 1; j >= 0; j--) ring.push(nz * row + j);
+    for (let i = nz - 1; i >= 1; i--) ring.push(i * row);
+    const b0 = pos.length / 3;
+    for (const k of ring) pos.push(pos[k * 3], -T, pos[k * 3 + 2]);
+    for (let k = 0; k < ring.length; k++) {
+      const a = ring[k], b = ring[(k + 1) % ring.length], c = b0 + k, d = b0 + ((k + 1) % ring.length);
+      idx.push(a, c, b, b, c, d);
+    }
+    const bc = pos.length / 3;
+    pos.push(-W / 2, -T, 0, W / 2, -T, 0, W / 2, -T, -D, -W / 2, -T, -D);
+    idx.push(bc, bc + 2, bc + 1, bc, bc + 3, bc + 2);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const slab = new THREE.Mesh(g, plateM);
+    slab.castShadow = true;
+    slab.receiveShadow = true;
+    pivot.add(slab);
+    // a polished ring round every pocket; a square frame round a cube's seat
+    p.pockets.forEach((q) => {
+      let m;
+      if (q.cube) {
+        const s2 = q.r * 0.92 * 2 + 0.1;
+        m = new THREE.Mesh(new THREE.TorusGeometry(s2 / Math.SQRT2, 0.035, 6, 4), metalM);
+        m.rotation.set(Math.PI / 2, 0, Math.PI / 4);
+      } else {
+        m = new THREE.Mesh(new THREE.TorusGeometry(q.a + 0.02, 0.035, 8, 36), metalM);
+        m.rotation.x = Math.PI / 2;
+      }
+      m.position.set(q.u, 0.01, -q.v);
+      pivot.add(m);
+    });
+    // the lip along the back, and the hinge: knuckles that alternate, the
+    // plate's turning with it, the frame's standing still
+    const lip = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, W - 0.26, 6, 12), plateM);
+    lip.rotation.z = Math.PI / 2;
+    lip.position.set(0, 0.2, -D + 0.12);
+    lip.castShadow = true;
+    pivot.add(lip);
+    const kn = Math.max(5, Math.round(W / 0.9));
+    for (let k = 0; k < kn; k++) {
+      const len = W / kn - 0.03;
+      const knuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, len, 16), k % 2 ? metalM : darkM);
+      knuckle.rotation.z = Math.PI / 2;
+      knuckle.position.set(-W / 2 + (k + 0.5) * (W / kn), -T / 2, 0.02);
+      (k % 2 ? pivot : base).add(knuckle);
+    }
+    // the frame under the plate, its legs, and two rams that push it up
+    const frameM = new THREE.MeshStandardMaterial({ color: th.support, roughness: 0.5, metalness: 0.3 });
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 0.16, D + 0.6), frameM);
+    frame.position.set(0, -1.15, -D / 2 - 0.15);
+    frame.castShadow = true;
+    base.add(frame);
+    const legH = O[1] - 1.2;
+    for (const [lx, lz] of [[-W / 2, -D], [W / 2, -D], [-W / 2, -0.3], [W / 2, -0.3]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, legH, 10), frameM);
+      leg.position.set(lx, -1.2 - legH / 2, lz);
+      base.add(leg);
+    }
+    const rams = [];
+    for (const rx of [-W * 0.28, W * 0.28]) {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1, 16), darkM);
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1, 12), metalM);
+      base.add(body, rod);
+      rams.push({ rx, body, rod });
+    }
+    // glass walls: both sides and the back, in metal frames
+    const gl = glassMat();
+    const wallH = p.wallH;
+    for (const sgn of [-1, 1]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.05, wallH, D + 0.5), gl);
+      wall.position.set(sgn * (W / 2 + 0.03), wallH / 2 - T, -D / 2 - 0.1);
+      wall.renderOrder = 2;
+      wall.layers.set(GLASS_LAYER);
+      base.add(wall);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, D + 0.5), metalM);
+      top.position.set(sgn * (W / 2 + 0.03), wallH - T, -D / 2 - 0.1);
+      base.add(top);
+    }
+    const back = new THREE.Mesh(new THREE.BoxGeometry(W + 0.1, wallH, 0.05), gl);
+    back.position.set(0, wallH / 2 - T, -D - 0.27);
+    back.renderOrder = 2;
+    back.layers.set(GLASS_LAYER);
+    base.add(back);
+    const backTop = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, 0.12, 0.12), metalM);
+    backTop.position.set(0, wallH - T, -D - 0.27);
+    base.add(backTop);
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
+    this.animated.push({
+      update: () => {
+        const t = p.theta;
+        pivot.rotation.x = t;
+        // rams: from the frame to a point under the plate, 70% of the way back
+        const zAt = -D * 0.7;
+        for (const r of rams) {
+          A.set(r.rx, -1.05, zAt + 0.4);
+          B.set(r.rx, -T + Math.sin(t) * -zAt * 1 - 0.02, zAt * Math.cos(t));
+          dir.subVectors(B, A);
+          const len = dir.length();
+          dir.normalize();
+          const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
+          const bodyLen = Math.min(len, 0.9);
+          r.body.quaternion.copy(q);
+          r.body.scale.set(1, bodyLen, 1);
+          r.body.position.copy(A).addScaledVector(dir, bodyLen / 2);
+          r.rod.quaternion.copy(q);
+          r.rod.scale.set(1, Math.max(0.01, len - bodyLen * 0.8), 1);
+          r.rod.position.copy(A).addScaledVector(dir, bodyLen * 0.8 + (len - bodyLen * 0.8) / 2);
+        }
+      },
+    });
+  }
+
+  // The start funnel's iris: eight shutter blades over the hole, turning
+  // slowly while they wait, then swinging open.
+  startIris(p) {
+    const grp = new THREE.Group();
+    grp.position.set(p.cx, p.cy + 0.015, p.cz);
+    this.group.add(grp);
+    const bladeM = new THREE.MeshStandardMaterial({ color: 0xd9dde4, roughness: 0.22, metalness: 1, side: THREE.DoubleSide });
+    const ringM = this.mat('accent', 0);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(p.hole + 0.04, 0.06, 8, 48), ringM);
+    ring.rotation.x = Math.PI / 2;
+    grp.add(ring);
+    const blades = [];
+    const n = 8;
+    for (let k = 0; k < n; k++) {
+      // a curved blade: a sector a little wider than its share, so they overlap
+      const sh = new THREE.Shape();
+      const R = p.hole;
+      sh.moveTo(0, 0);
+      sh.absarc(0, 0, R, 0, ((Math.PI * 2) / n) * 1.35, false);
+      sh.lineTo(0, 0);
+      const geo = new THREE.ShapeGeometry(sh, 12);
+      geo.rotateX(-Math.PI / 2);
+      const pivot = new THREE.Group();
+      const a0 = (k / n) * Math.PI * 2;
+      pivot.rotation.y = -a0;
+      const blade = new THREE.Mesh(geo, bladeM);
+      blade.position.y = k * 0.002;
+      pivot.add(blade);
+      grp.add(pivot);
+      blades.push({ pivot, blade, a0 });
+    }
+    let spin = 0;
+    this.animated.push({
+      update: (t) => {
+        const o = p.irisR() / p.hole; // 0 shut .. 1 open
+        if (p.iris <= 0) spin = t * p.spin * 0.25;
+        grp.rotation.y = spin;
+        for (const b of blades) {
+          // each blade swings out round the rim and tucks under it
+          b.blade.position.x = o * p.hole * 0.95;
+          b.blade.rotation.y = -o * 1.1;
+          b.blade.visible = o < 0.995;
+        }
+      },
+    });
   }
 
   // The playfield (track/board.js): the floor with its waves and ramps and

@@ -55,17 +55,19 @@ export class RaceStage {
     this.laps = cfg.laps || 1;
     // what the course is made of: the chosen theme, or the scene's own
     this.theme = themeFor(cfg.theme, this.sceneKind);
+    // the draw: shuffle grid positions. The race comes first: it fits the
+    // start plate's pockets to the marbles, which the track view then shows
+    const order = cfg.defs.map((_, i) => i);
+    const drawRng = new RNG('draw:' + cfg.seed + ':' + Date.now());
+    drawRng.shuffle(order);
+    this.race = new Race(this.world, this.track, cfg.defs, { gridOrder: order, onEvent: (e) => this.onEvent(e), laps: this.laps });
     this.trackView = new TrackView(this.scene, this.track, this.world, this.env, { laps: this.laps, theme: this.theme });
     // props stand past the course and the lap lift's tower (Rmax + 5)
     this.scenery = new Scenery(this.scene, this.sceneKind, cfg.seed, (LENGTHS[cfg.length || 'medium'] || LENGTHS.medium).Rmax + 11);
     this.glass = new GlassPass(app.renderer, 0.5);
     GlassPass.prepCamera(this.camera);
     GlassPass.prepSun(this.env.sun);
-    // the draw: shuffle grid positions
-    const order = cfg.defs.map((_, i) => i);
-    const drawRng = new RNG('draw:' + cfg.seed + ':' + Date.now());
-    drawRng.shuffle(order);
-    this.race = new Race(this.world, this.track, cfg.defs, { gridOrder: order, onEvent: (e) => this.onEvent(e), laps: this.laps });
+
     clearCaustics();
     this.drones = new RescueDrones(this.scene);
     this.views = this.race.racers.map((r) => {

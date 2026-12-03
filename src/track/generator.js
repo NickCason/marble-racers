@@ -21,6 +21,7 @@ import { trackName } from './names.js';
 import { LapLift } from './lift.js';
 import { SlimeTank } from './slime.js';
 import { Board, TunnelTube } from './board.js';
+import { StartPlate, StartFunnel } from './startgate.js';
 import { defaultScene } from '../scenes.js';
 
 const DEG = Math.PI / 180;
@@ -306,7 +307,9 @@ class Generator {
   // ======================================================================
   build() {
     const rng = this.rng;
-    const H0 = this.size.H0 * rng.float(0.92, 1.08);
+    // (+7: the start funnel stands above the course; what it drops through
+    // isn't taken from the course's own height)
+    const H0 = this.size.H0 * rng.float(0.92, 1.08) + 7;
     const yaw0 = rng.float(0, Math.PI * 2);
     // start a little off-centre so the first feature has room
     const sx = -Math.sin(yaw0) * this.size.Rmax * 0.45;
@@ -418,52 +421,93 @@ class Generator {
   }
 
   // ======================================================================
-  // Start: a wide tray the marbles line up on, with a gate, narrowing into
-  // the first channel.
+  // Start (track/startgate.js): a hinged plate with a pocket for every
+  // marble, beside a funnel. At GO the plate tips them into the funnel,
+  // which swirls them down to its hole: every seat as good as any other.
   placeStart() {
     const N = this.racers;
-    const cols = Math.min(8, Math.max(3, Math.ceil(N / 3)));
+    // three rows keep the plate (and so the funnel) compact
+    const cols = Math.min(6, Math.max(3, Math.ceil(N / 3)));
     const rows = Math.ceil(N / cols);
-    const Wt = cols * 1.38 + 0.5;
-    const La = rows * 1.45 + 1.7;
+    const sx = 1.55, sy = 1.5; // room for the biggest marble, and a little
+    const W = cols * sx + 0.8;
+    const D = rows * sy + 1.0;
     const step = this.begin('start');
     const t = step.turtle;
-    const pitch = -6 * DEG;
-    t.pitch = pitch;
-    const wide = makeProfile('u', { w: Wt, h: 1.6, rf: 0.5 });
-    const std = this.profileFor('std');
-    const trayFrames = B.straight(t, La, pitch);
-    const tray = this.addChannel(step, trayFrames, wide, { kind: 'start', color: this.curColor });
-    const neck = this.addChannel(step, B.straight(t, 6, pitch), wide, { kind: 'start', profileB: makeProfile('u', { w: 2.8, h: 1.6, rf: 0.5 }), blend: (x) => x * x * (3 - 2 * x) });
-    // a calm, high-walled run while the pack sorts itself out
-    this.addChannel(step, B.straight(t, 9, -5 * DEG), makeProfile('u', { w: 2.8, h: 1.6, rf: 0.5 }), { kind: 'start' });
-    this.addChannel(step, B.straight(t, 3, -5 * DEG), makeProfile('u', { w: 2.8, h: 1.6, rf: 0.5 }), { kind: 'start', profileB: makeProfile('u', { w: 2.8, h: 1.05, rf: 0.5 }) });
-    void std;
-    // gate + backstop
-    const gf = tray.frameAtS(La - 0.7);
-    this.gate = new Gate(gf, Wt - 0.1, 1.3);
-    step.extras.push(this.gate);
-    const bf = tray.frameAtS(0.12);
-    const back = new Gate(bf, Wt - 0.1, 1.4);
-    back.kind = 'backstop';
-    step.extras.push(back);
-    // grid slots: rows behind the gate (row 0 at the front)
-    const slots = [];
-    const span = Wt - 0.7;
+    const rng = this.rng;
+    const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+    // the funnel: wide enough that the plate's front edge lies inside its rim
+    const half = W / 2 + 0.5;
+    const R = Math.max(5.8, half / 0.74);
+    const c = Math.sqrt(R * R - half * half); // the hinge's distance from the centre
+    const depth = 3.0, rimH = 1.0, hole = 1.25;
+    const yPlate = t.y;
+    const rimTop = yPlate - 0.32; // the plate passes just over the funnel's wall
+    const cy = rimTop - rimH - depth;
+    const cx = t.x + hx * (D + c), cz = t.z + hz * (D + c);
+    const plateO = [cx - hx * c, yPlate, cz - hz * c];
+    const V = [-hx, 0, -hz];
+    // pockets in rows across the plate, the front row nearest the hinge;
+    // alternate rows shifted half a seat (a snug, even grid)
+    const pockets = [];
     for (let r = 0; r < rows; r++) {
-      const s = La - 1.5 - r * 1.45;
-      const f = tray.frameAtS(s);
-      for (let c = 0; c < cols; c++) {
-        const lat = -span / 2 + (span * (c + 0.5)) / cols + (r % 2 ? 0.2 : -0.2);
-        slots.push({ x: f.px + f.nx * lat, y: f.py + f.ny * lat, z: f.pz + f.nz * lat, bx: f.bx, by: f.by, bz: f.bz, row: r, col: c });
-      }
+      const inRow = Math.min(cols, N - r * cols);
+      for (let k = 0; k < inRow; k++) pockets.push({ u: (k - (inRow - 1) / 2) * sx + (r % 2 ? sx * 0.25 : -sx * 0.25) * (inRow < cols ? 0 : 1), v: 0.85 + r * sy });
     }
-    this.slots = slots;
-    this.startTray = tray;
-    step.v1 = 3;
+    const plate = new StartPlate(plateO, V, W, D, pockets, { color: this.curColor });
+    const fun = new StartFunnel(cx, cy, cz, { R, depth, rimH, hole, pipe: 1.0, turns: 1.6 }, { color: this.nextColor(), glassRim: true });
+    fun.plate = plate;
+    step.route.push(plate);
+    step.g1 += plate.len;
+    step.route.push(fun);
+    step.g1 += fun.len;
+    this.gate = plate;
+    // room: the funnel, the plate and the air it swings up through
+    // (down to the bowl only: the exit tube claims the pipe below)
+    this.cylinderSpheres(cx, cz, R + 0.7, cy + 0.4, rimTop + 0.6, step.g1 - fun.len * 0.5, step.spheres);
+    const U = plate.U;
+    for (let v = 0; v <= D + 0.4; v += 1.0)
+      for (let u = -W / 2; u <= W / 2 + 0.01; u += 1.2)
+        for (const n of [0.6, 2.0, 3.4]) step.spheres.push(plateO[0] + U[0] * u + V[0] * v, yPlate + n, plateO[2] + U[2] * u + V[2] * v, 0.9, 0);
+    // out of the hole: straight down, curving out roughly toward the middle
+    // of the course (room for what comes next)
+    const yaw = Math.atan2(-cx, -cz) + rng.float(-0.9, 0.9);
+    const tubeW = 2.6;
+    const ehx = Math.sin(yaw), ehz = Math.cos(yaw);
+    const et = new Turtle(cx - ehx * (tubeW / 2 + 0.07), cy - 1.0, cz - ehz * (tubeW / 2 + 0.07), yaw, -89.5 * DEG);
+    const elbow = new Channel(B.straight(et, 11, -7 * DEG), makeProfile('tube', { w: tubeW }), { kind: 'start', material: 'glass', color: this.curColor });
+    step.route.push(elbow);
+    this.channelSpheres(elbow, step.g1, step.spheres, { air: false });
+    step.g1 += elbow.len;
+    step.turtle = et;
+    // where the marbles sit (race.js puts each one in its pocket)
+    this.slots = pockets.map((p, i) => {
+      const q = plate.seatPos(i, 0.5);
+      return { x: q[0], y: q[1] - 0.51, z: q[2], bx: 0, by: 1, bz: 0, row: Math.floor(i / cols), col: i % cols };
+    });
+    // cameras look at the plate as they used to look at the tray; the lap
+    // lift sets marbles down in the funnel
+    this.startTray = {
+      len: D,
+      frameAtS: (s, out = {}) => {
+        const v = Math.max(0, Math.min(D, D - s));
+        out.px = plateO[0] + V[0] * v; out.py = yPlate; out.pz = plateO[2] + V[2] * v;
+        out.tx = -V[0]; out.ty = 0; out.tz = -V[2];
+        out.nx = U[0]; out.ny = 0; out.nz = U[2];
+        out.bx = 0; out.by = 1; out.bz = 0;
+        out.s = s;
+        return out;
+      },
+    };
+    // (inside the funnel, away from the plate, a little above the bowl)
+    const ra = t.yaw + rng.float(0.6, 1.3) * (rng.chance(0.5) ? 1 : -1);
+    const relR = R * 0.62;
+    const K = depth / (1 / hole - 1 / R);
+    this.liftRelease = { x: cx + Math.sin(ra) * relR, y: cy + K * (1 / hole - 1 / relR) + 1.0, z: cz + Math.cos(ra) * relR, dx: 0, dy: -1, dz: 0, s: D + 0.5, piece: 1 };
+    this.startTray.plate = plate;
+    step.v1 = 5.5;
     step.minY = 0;
     this.commit(step, this.occ.place(step.spheres, 99, 99));
-    void neck;
   }
 
   // ---- plain features --------------------------------------------------
@@ -1257,9 +1301,10 @@ class Generator {
       }
       if (step.pole) track.supports.push({ type: 'pole', ...step.pole });
     }
-    track.gate = gate;
+    track.gate = gate || this.gate || null;
     track.slots = this.slots;
     track.startTray = this.startTray;
+    track.liftRelease = this.liftRelease || null;
     track.log = this.log;
     // features for the broadcast
     for (const p of track.route) {

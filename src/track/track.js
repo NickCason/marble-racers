@@ -99,16 +99,21 @@ export class Track {
   // on the route at or just before s, with the direction of travel.
   spawnAt(s, r = 0.5) {
     s = Math.max(0, Math.min(this.length - 0.1, s));
-    let i = this.pieceIndexAt(s);
+    const i0 = this.pieceIndexAt(s);
     // walk back to a piece that can hold a marble
-    for (; i >= 0; i--) {
+    for (let i = i0; i >= 0; i--) {
       const p = this.route[i];
       const local = Math.max(0, Math.min(p.len, s - p.s0));
       const sp = this._spawnOn(p, local, r);
       if (sp) return sp;
       if (i > 0) s = this.route[i - 1].s0 + this.route[i - 1].len - 0.5;
     }
-    return this._spawnOn(this.route[0], 1, r);
+    // nothing behind (the start plate): the first piece ahead that can
+    for (let i = i0 + 1; i < this.route.length; i++) {
+      const sp = this._spawnOn(this.route[i], 0.5, r);
+      if (sp) return sp;
+    }
+    return null;
   }
 
   _spawnOn(p, local, r) {

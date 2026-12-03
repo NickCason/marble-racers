@@ -13,16 +13,18 @@ export class LapLift {
   constructor(track, Rmax) {
     const bowl = track.bowl;
     const tray = track.startTray;
-    // set down behind the grid, a marble's height above the tray floor
+    // set down where the track says (into the start funnel), or behind the
+    // grid, a marble's height above the tray floor
     const rel = tray.frameAtS(0.9);
-    this.release = { x: rel.px + rel.bx * 0.7, y: rel.py + rel.by * 0.7, z: rel.pz + rel.bz * 0.7, dx: rel.tx, dy: rel.ty, dz: rel.tz, s: 0.9 };
+    const lr = track.liftRelease;
+    this.release = lr ? { ...lr } : { x: rel.px + rel.bx * 0.7, y: rel.py + rel.by * 0.7, z: rel.pz + rel.bz * 0.7, dx: rel.tx, dy: rel.ty, dz: rel.tz, s: 0.9 };
     // the tower: outside the course, on the start's side of it
     let ang = Math.atan2(rel.pz, rel.px);
     if (!Number.isFinite(ang)) ang = 0;
     const Rt = Rmax + 5;
     const tx = Math.cos(ang) * Rt, tz = Math.sin(ang) * Rt;
     const yg = 0.9; // the ground run (marble centres)
-    const yTop = Math.max(rel.py, track.bounds ? track.bounds[4] : rel.py) + 3.5; // over everything
+    const yTop = Math.max(this.release.y, track.bounds ? track.bounds[4] : this.release.y) + 3.5; // over everything
     this.drain = { x: bowl.cx, y: bowl.cy, z: bowl.cz, r: 0.95 };
     const pts = [
       [bowl.cx, bowl.cy - 0.1, bowl.cz],

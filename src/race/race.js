@@ -83,8 +83,16 @@ export class Race {
       const r = new Racer(i + 1, def, ball);
       const slot = slots[order.indexOf(i) % slots.length];
       r.slot = order.indexOf(i);
-      // centre one radius above the tray floor
-      ball.setPos(slot.x + slot.bx * (ball.r + 0.02), slot.y + slot.by * (ball.r + 0.02), slot.z + slot.bz * (ball.r + 0.02));
+      const gate = track.gate;
+      if (gate && gate.seat) {
+        // the start plate: a pocket made to fit this marble
+        gate.seat(r.slot % slots.length, ball.r, def.type === 'bricks');
+        const q = gate.seatPos(r.slot % slots.length, ball.r);
+        ball.setPos(q[0], q[1], q[2]);
+      } else {
+        // centre one radius above the tray floor
+        ball.setPos(slot.x + slot.bx * (ball.r + 0.02), slot.y + slot.by * (ball.r + 0.02), slot.z + slot.bz * (ball.r + 0.02));
+      }
       this.racers.push(r);
     });
     this.order = this.racers.slice();
@@ -418,7 +426,7 @@ export class Race {
         b.vx = rel.dx * 2; b.vy = rel.dy * 2; b.vz = rel.dz * 2;
         r.s = rel.s;
         r.progress = r.lap * this.lapLen + rel.s;
-        r.piece = 0;
+        r.piece = rel.piece ?? 0;
         r.best = rel.s;
         r.bestAt = this.t;
         r.lostFor = 0;
