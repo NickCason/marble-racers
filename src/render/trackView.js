@@ -523,8 +523,8 @@ export class TrackView {
       w.castShadow = true;
       grp.add(w);
     }
-    // collector walls
-    for (const [ad, al, bd, bl] of p.walls) {
+    // collector walls and the back wall
+    for (const [ad, al, bd, bl] of [...p.walls, ...p.topWalls]) {
       const dx = -(bl - al), dz = bd - ad;
       const L = Math.hypot(dx, dz);
       const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, p.cover * 0.8, L), wallM);

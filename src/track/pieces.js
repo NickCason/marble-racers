@@ -456,6 +456,10 @@ export class Plinko {
       [funnelStart, -this.W / 2, this.len, -this.exitW / 2],
       [funnelStart, this.W / 2, this.len, this.exitW / 2],
     ];
+    // a back wall across the top, open where the chute comes in: marbles
+    // bounced back uphill off the pegs mustn't fly out over the top edge
+    const gap = opts.inW ?? 1.45;
+    this.topWalls = [[0, -this.W / 2, 0, -gap], [0, gap, 0, this.W / 2]];
     // bounds
     const pts = [];
     for (const d of [0, this.len]) for (const l of [-this.W / 2, this.W / 2]) for (const n of [-0.3, this.cover + 0.3]) pts.push(this._world(d, l, n));
@@ -510,9 +514,10 @@ export class Plinko {
         if (this.flash[i] < 0.6) this.flash[i] = 1;
       }
     }
-    // collector walls (2D segments in d,l; thick 0.12)
-    if (d > this.funnelStart - 0.6) {
-      for (const [ad, al, bd, bl] of this.walls) {
+    // back wall and collector walls (2D segments in d,l; thick 0.12)
+    const segs = d < 1.2 ? this.topWalls : d > this.funnelStart - 0.6 ? this.walls : null;
+    if (segs) {
+      for (const [ad, al, bd, bl] of segs) {
         const ed = bd - ad, el = bl - al;
         const ll = ed * ed + el * el;
         let u = ((d - ad) * ed + (l - al) * el) / ll;
