@@ -45,7 +45,51 @@ export const SKIES = {
     fog: 0x0b1030,
     clouds: 0.25,
   },
+  // the scenes' own skies (see SCENES). hills = the colour of the far ring
+  // marbles see in reflections (the sea, snowy hills, mesas...)
+  beach: {
+    zenith: 0x1d8ff0, horizon: 0xc9f1ff, ground: 0xf1d79e, groundFar: 0x4fc3e3,
+    sun: 0xfff6e0, sunDir: [0.5, 0.75, 0.3], sunI: 2.8,
+    hemiSky: 0xd6f2ff, hemiGround: 0xe8d2a0, hemiI: 1.15, fog: 0xd8f4ff, clouds: 0.6, hills: 0x2aa7d8,
+  },
+  snow: {
+    zenith: 0x5f93d6, horizon: 0xe3eefa, ground: 0xe6eefa, groundFar: 0xd5e2f2,
+    sun: 0xfff8ee, sunDir: [0.4, 0.6, 0.45], sunI: 2.2,
+    hemiSky: 0xe4f0ff, hemiGround: 0xc9d6e6, hemiI: 1.2, fog: 0xe6eef8, clouds: 1.2, hills: 0xd2dfee,
+  },
+  space: {
+    zenith: 0x02030b, horizon: 0x111b47, ground: 0x8d919c, groundFar: 0x252a40,
+    sun: 0xffffff, sunDir: [0.55, 0.55, 0.3], sunI: 2.8,
+    hemiSky: 0x5a6aa8, hemiGround: 0x2a2d38, hemiI: 0.65, fog: 0x0a0f28, clouds: 0, stars: 1, hills: 0x3a3f50,
+  },
+  candy: {
+    zenith: 0xa98bff, horizon: 0xffd6ee, ground: 0xffb8d9, groundFar: 0xffd0e6,
+    sun: 0xfff0f6, sunDir: [0.45, 0.78, 0.35], sunI: 2.5,
+    hemiSky: 0xffe0f2, hemiGround: 0xd986b0, hemiI: 1.2, fog: 0xffdcef, clouds: 1, hills: 0xff8fc4,
+  },
+  desert: {
+    zenith: 0x3d86d8, horizon: 0xffe3b5, ground: 0xe6b77a, groundFar: 0xf0c995,
+    sun: 0xfff0d2, sunDir: [-0.5, 0.62, 0.4], sunI: 2.9,
+    hemiSky: 0xffe9c9, hemiGround: 0xb98a55, hemiI: 1.1, fog: 0xf6dcb4, clouds: 0.35, hills: 0xc9724a,
+  },
 };
+
+// Where a race happens. Each track has one of its own (picked from its seed)
+// and race setup can choose another. Props: render/scenery.js.
+export const SCENES = {
+  meadow: { label: 'Meadow', skies: { day: 7, sunset: 2, night: 1 } },
+  beach: { label: 'Beach', sky: 'beach' },
+  snow: { label: 'Snowy', sky: 'snow' },
+  space: { label: 'Space', sky: 'space' },
+  candy: { label: 'Candy', sky: 'candy' },
+  desert: { label: 'Desert', sky: 'desert' },
+};
+export const SCENE_ORDER = ['meadow', 'beach', 'snow', 'space', 'candy', 'desert'];
+
+// a track's own scene: meadow most often, the rest for variety
+export function sceneForSeed(rng) {
+  return rng.weighted({ meadow: 4, beach: 2, snow: 2, space: 2, candy: 2, desert: 2 });
+}
 
 const skyVert = /* glsl */ `
 varying vec3 vDir;
@@ -111,7 +155,7 @@ export class Environment {
         uSun: { value: new THREE.Color(k.sun) },
         uSunDir: { value: new THREE.Vector3(...k.sunDir).normalize() },
         uClouds: { value: k.clouds },
-        uStars: { value: kind === 'night' ? 1 : 0 },
+        uStars: { value: k.stars ?? (kind === 'night' ? 1 : 0) },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -214,7 +258,7 @@ export class Environment {
       envScene.add(g);
       // a ring of rolling hills on the horizon (darker than the ground)
       const hills = new THREE.Group();
-      const hillMat = new THREE.MeshBasicMaterial({ color: ground.clone().multiplyScalar(0.55) });
+      const hillMat = new THREE.MeshBasicMaterial({ color: this.cfg.hills !== undefined ? new THREE.Color(this.cfg.hills) : ground.clone().multiplyScalar(0.55) });
       for (let i = 0; i < 26; i++) {
         const a = (i / 26) * Math.PI * 2 + Math.sin(i * 7.1) * 0.08;
         const h = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), hillMat);

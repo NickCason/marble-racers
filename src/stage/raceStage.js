@@ -2,7 +2,9 @@
 // with the broadcast overlay and cameras, the finish.
 
 import * as THREE from 'three';
-import { Environment } from '../render/env.js';
+import { Environment, SCENES, sceneForSeed } from '../render/env.js';
+import { Scenery } from '../render/scenery.js';
+import { LENGTHS } from '../track/generator.js';
 import { World } from '../physics/world.js';
 import { generateTrack } from '../track/generator.js';
 import { TrackView, CUT } from '../render/trackView.js';
@@ -38,12 +40,17 @@ export class RaceStage {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, app.width / app.height, 0.05, 2500);
     const rng = new RNG('look:' + cfg.seed);
-    const sky = cfg.sky || rng.weighted({ day: 7, sunset: 2, night: 1 });
+    // where: the chosen scene, or the track's own
+    this.sceneKind = cfg.scene && SCENES[cfg.scene] ? cfg.scene : sceneForSeed(new RNG('scene:' + cfg.seed));
+    const sc = SCENES[this.sceneKind];
+    const sky = cfg.sky || sc.sky || rng.weighted(sc.skies);
     this.env = new Environment(app.renderer, this.scene, sky);
     this.world = new World();
     this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium' });
     this.laps = cfg.laps || 1;
     this.trackView = new TrackView(this.scene, this.track, this.world, this.env, { laps: this.laps });
+    // props stand past the course and the lap lift's tower (Rmax + 5)
+    this.scenery = new Scenery(this.scene, this.sceneKind, cfg.seed, (LENGTHS[cfg.length || 'medium'] || LENGTHS.medium).Rmax + 11);
     this.glass = new GlassPass(app.renderer, 0.5);
     GlassPass.prepCamera(this.camera);
     GlassPass.prepSun(this.env.sun);
@@ -116,7 +123,8 @@ export class RaceStage {
     this.ready = true;
     game.showScreen(this.hud.root);
     this.hud.showIntro(this.track.name, cfg.ownerName);
-    game.announcer.say(cfg.ownerName ? `Welcome to ${this.track.name}! ${cfg.ownerName}'s very own track!` : `Welcome to ${this.track.name}!`, 2);
+    const where = { beach: ' at the beach', snow: ' in the snow', space: ' in outer space', candy: ' in Candy Land', desert: ' in the desert' }[this.sceneKind] || '';
+    game.announcer.say(cfg.ownerName ? `Welcome to ${this.track.name}${where}! ${cfg.ownerName}'s very own track!` : `Welcome to ${this.track.name}${where}!`, 2);
   }
 
   defaultFocus() {
@@ -356,6 +364,7 @@ export class RaceStage {
     }
     this._shadows();
     this.trackView.update(this.world.t);
+    this.scenery.update(dt, this.camera);
     // camera + sun shadow box
     this.director.liftRider = this.focus && this.focus.ride ? this.focus : null;
     const pack = this._pack();
@@ -489,6 +498,7 @@ export class RaceStage {
     this.disposed = true;
     CUT.uCutOn.value = 0;
     this.glass.dispose();
+    this.scenery.dispose();
     this.director.dispose();
     for (const v of this.views) v.dispose();
     this.game.sound.silenceRoll();
