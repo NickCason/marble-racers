@@ -642,3 +642,62 @@ input[type='range'] { width: 100%; height: 44px; accent-color: var(--gate); touc
 @media (prefers-reduced-motion: reduce) {
   .scr-title.splash .logo .ch { animation: none; }
 }
+
+/* ---------------------------------------------------------- loading splash
+   (ui/loader.js) Everything that moves here is a transform or an opacity:
+   the compositor runs it off the main thread, so it stays smooth while a
+   race is being built underneath. */
+.loader {
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+  background: radial-gradient(120% 90% at 50% 38%, var(--night-3) 0%, var(--night-2) 38%, var(--night) 78%);
+  opacity: 0; transition: opacity 0.26s ease-out;
+  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+}
+.loader.on { opacity: 1; }
+.loader.off { opacity: 0; transition: opacity 0.45s ease-in; }
+.loader-card { display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; padding: 0 20px; }
+/* the loop: a glossy yellow plastic ring, marbles racing round inside it */
+.loop {
+  --size: min(54vmin, 300px); --m: calc(var(--size) * 0.15); --ring: calc(var(--size) * 0.085);
+  position: relative; width: var(--size); height: var(--size); border-radius: 50%;
+  border: var(--ring) solid var(--gate);
+  box-shadow: inset 0 0 0 calc(var(--ring) * 0.22) var(--gate-lip), 0 calc(var(--ring) * 0.45) 0 var(--gate-lip), 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+.loop-lip { position: absolute; inset: calc(var(--ring) * -1); border-radius: 50%; pointer-events: none; background: radial-gradient(60% 40% at 32% 18%, rgba(255, 255, 255, 0.55), transparent 60%); }
+/* each marble rides an arm turning about the loop's middle: slowest over
+   the top, fastest through the bottom, like a real loop; a lap each a
+   little longer than the last, so they bunch up and spread out */
+.loop .arm {
+  position: absolute; inset: 0; will-change: transform;
+  animation: loop-lap calc(1.45s + var(--i) * 0.13s) cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  animation-delay: calc(var(--i) * -0.38s);
+}
+@keyframes loop-lap { from { transform: rotate(180deg); } to { transform: rotate(540deg); } }
+.loop .mb {
+  position: absolute; left: 50%; bottom: 2%; width: var(--m); height: var(--m); margin-left: calc(var(--m) / -2);
+  border-radius: 50%; overflow: hidden; will-change: transform;
+  background: radial-gradient(circle at 34% 30%, #fff 0 10%, var(--c) 42%, var(--c2) 100%);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+}
+/* a swirl inside, turning as it rolls */
+.loop .mb i {
+  position: absolute; inset: 0; border-radius: 50%; will-change: transform;
+  background: conic-gradient(from 0deg, transparent 0 18%, rgba(255, 255, 255, 0.55) 22% 30%, transparent 34% 68%, rgba(255, 255, 255, 0.4) 72% 78%, transparent 82%);
+  animation: loop-roll calc(0.42s + var(--i) * 0.04s) linear infinite;
+}
+@keyframes loop-roll { to { transform: rotate(-360deg); } }
+.loop .mb.pink { --c: var(--pink); --c2: var(--pink-lip); }
+.loop .mb.cyan { --c: var(--cyan); --c2: var(--cyan-lip); }
+.loop .mb.green { --c: var(--green); --c2: var(--green-lip); }
+.loader-title {
+  font-family: var(--display); font-size: clamp(2rem, 6vmin, 3.2rem); line-height: 1; max-width: 16ch;
+  color: var(--white); text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+.loader-title.pop { animation: loader-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+@keyframes loader-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.loader-status { font-weight: 700; font-size: 1.15rem; opacity: 0.85; min-height: 1.5em; }
+@media (prefers-reduced-motion: reduce) {
+  .loop .arm { animation: none; transform: rotate(calc(150deg + var(--i) * 45deg)); }
+  .loop .mb i { animation: none; }
+  .loader-title.pop { animation: none; }
+}

@@ -122,7 +122,9 @@ class Generator {
     this.rng = new RNG(this.seed);
     this.opts = opts;
     this.size = LENGTHS[opts.length || 'medium'];
-    this.racers = opts.racers ?? 12;
+    // (the start plate, the red light's pen and the finish are sized for 12
+    // at least: a track made and tested for 12 races the same for fewer)
+    this.racers = Math.max(12, opts.racers ?? 12);
     this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, hammers: true, slime: true, board: true, kickback: true, cannon: true, whirlpool: true, seesaw: true, trampoline: true, ...(opts.features || {}) };
     // honey mode: rails aren't hexagons, and bumpers and hammers need a
     // wide flat floor a hexagon doesn't have (marbles got pinned); the

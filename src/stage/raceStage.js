@@ -54,13 +54,19 @@ export class RaceStage {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, app.width / app.height, 0.05, 2500);
     const rng = new RNG('look:' + cfg.seed);
+    // (how long each part of building a race takes: game.raceStage.timings)
+    const T0 = performance.now();
+    this.timings = {};
+    const tm = (k) => (this.timings[k] = Math.round(performance.now() - T0));
     // where: the chosen scene, or the track's own
     this.sceneKind = cfg.scene && SCENES[cfg.scene] ? cfg.scene : defaultScene(cfg.seed);
     const sc = SCENES[this.sceneKind];
     const sky = cfg.sky || sc.sky || rng.weighted(sc.skies);
     this.env = new Environment(app.renderer, this.scene, sky);
     this.world = new World();
+    tm('env');
     this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium', scene: cfg.trackScene || undefined, honey: !!cfg.honey });
+    tm('track');
     this.laps = cfg.laps || 1;
     // what the course is made of: the chosen theme, or the scene's own
     this.theme = themeFor(cfg.theme, this.sceneKind);
@@ -70,13 +76,16 @@ export class RaceStage {
     const drawRng = new RNG('draw:' + cfg.seed + ':' + Date.now());
     drawRng.shuffle(order);
     this.race = new Race(this.world, this.track, cfg.defs, { gridOrder: order, onEvent: (e) => this.onEvent(e), laps: this.laps });
+    tm('race');
     this.trackView = new TrackView(this.scene, this.track, this.world, this.env, { laps: this.laps, theme: this.theme });
+    tm('trackView');
     // props stand past the course and the lap lift's tower (Rmax + 5)
     this.scenery = new Scenery(this.scene, this.sceneKind, cfg.seed, (LENGTHS[cfg.length || 'medium'] || LENGTHS.medium).Rmax + 11);
     this.glass = new GlassPass(app.renderer, 0.5);
     GlassPass.prepCamera(this.camera);
     GlassPass.prepSun(this.env.sun);
 
+    tm('scenery');
     clearCaustics();
     this.drones = new RescueDrones(this.scene);
     // the volcano's soot along the channels, for marbles to puff aside
@@ -98,6 +107,7 @@ export class RaceStage {
       this.scene.add(v.object);
       return v;
     });
+    tm('marbles');
     this.mine = cfg.mine || new Set();
     // what the sound needs to know: each marble's material, and what each
     // piece is made of as you see it (the theme's glass and metal pieces)
@@ -155,7 +165,11 @@ export class RaceStage {
     this.ready = false;
     this.disposed = false;
     if (!cfg.quiet) game.showScreen(h('div', { class: 'screen' }, h('div', { class: 'building plastic green panel' }, h('h2', null, this.building ? 'Getting the workshop ready' : 'Marbles to the start line'), h('div', { class: 'lane' }, h('div', { class: 'fill', style: { width: '100%' } }), h('div', { class: 'roll' })))));
-    this.prepare().then(() => this.begin());
+    tm('built');
+    this.prepare().then(() => {
+      tm('compiled');
+      this.begin();
+    });
   }
 
   async prepare() {
@@ -189,6 +203,9 @@ export class RaceStage {
       mode: cfg.build.mode,
       fast: cfg.build.fast,
       validated: cfg.build.validated ?? true,
+      // (behind a loading splash: it waits, everything hidden, until that
+      // starts to fade)
+      hold: !!cfg.revealed,
       onStatus: (t) => {
         status.textContent = t;
         status.classList.toggle('on', !!t);
@@ -201,6 +218,7 @@ export class RaceStage {
       },
     });
     this.camera.position.copy(this.build.camPos);
+    if (cfg.revealed) cfg.revealed.then(() => this.build && this.build.release());
   }
 
   // the test run passed / failed (a brand-new track)

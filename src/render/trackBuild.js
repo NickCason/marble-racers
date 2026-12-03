@@ -30,6 +30,9 @@ export class TrackBuild {
     this.validated = opts.validated ?? true;
     this.sound = opts.sound || {};
     this.onStatus = opts.onStatus || (() => {});
+    // (print: held, everything hidden and the camera in place, until
+    // release() - a loading splash in front fading away)
+    this.held = !!opts.hold;
     const b = track.bounds;
     this.top = b[4] + 0.6;
     this.bottom = b[1] - 0.6;
@@ -68,13 +71,14 @@ export class TrackBuild {
       this.onStatus('Building a new track…');
       this._startPiece();
     } else {
-      this.state = 'sweep';
+      this.state = this.held ? 'held' : 'sweep';
       this.sweepT = 0;
       this.sweepDur = THREE.MathUtils.clamp(this.R * 0.07, 2.2, 3.4);
       CUT.uBuildMode.value = 1;
       CUT.uBuildY.value = this.top;
       for (const it of this.objs) it.o.visible = true;
-      this.sound.sweep?.(this.sweepDur);
+      if (this.held) this.plane.visible = false;
+      else this.sound.sweep?.(this.sweepDur);
       this.onStatus('');
     }
   }
@@ -153,6 +157,14 @@ export class TrackBuild {
   }
 
   // ---- each frame -----------------------------------------------------
+  // the splash in front is going: print
+  release() {
+    if (this.state !== 'held') return;
+    this.state = 'sweep';
+    this.sweepT = 0;
+    this.sound.sweep?.(this.sweepDur);
+  }
+
   update(dt) {
     if (this.done) return;
     this.t += dt;
