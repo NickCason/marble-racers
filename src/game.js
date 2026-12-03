@@ -563,6 +563,8 @@ export class Game {
           h('button', { class: 'btn big plastic yellow tap', onclick: go }, 'Race!', icon('flag')),
         ),
       ),
+      // on a phone the panels stack and scroll: Race! stays in reach
+      h('button', { class: 'btn big plastic yellow tap race-dock', onclick: go }, 'Race!', icon('flag')),
     );
     this.showScreen(scr);
   }
