@@ -4,7 +4,7 @@
 import { chromium } from 'playwright';
 const [out = 'shots/extras', list = 'bright:googly:sparkles,ink:happy:rainbow,chrome:cool:fire,jelly:silly:bubbles,urchin:fierce:hearts'] = process.argv.slice(2);
 const browser = await chromium.launch({ args: ['--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'] });
-const page = await (await browser.newContext({ viewport: { width: +(process.env.W || 430), height: +(process.env.H || 900) }, deviceScaleFactor: 1, hasTouch: true })).newPage();
+const page = await (await browser.newContext({ viewport: { width: +(process.env.W || 430), height: +(process.env.H || 900) }, deviceScaleFactor: +(process.env.DPR || 1), hasTouch: true })).newPage();
 const logs = [];
 page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('[error] ' + m.text().slice(0, 300)); });
