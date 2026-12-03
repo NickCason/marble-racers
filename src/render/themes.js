@@ -4,12 +4,16 @@
 //
 //   colors   plastic colours the pieces cycle through
 //   finish   how the plastic looks (rough, clearcoat, emissive glow)
-//   glass    {tint, share}: that share of the pieces is clear tinted glass,
-//            and every glass part (tubes, rims, covers) takes the tint
+//   glass    {tint, share, amt}: that share of the pieces is clear tinted
+//            glass, and every glass part (tubes, rims, covers) takes the
+//            tint (amt: how strongly; 0.3 if not given)
 //   metal    {color, share}: that share of the pieces is polished metal
 //   support  colour of the posts holding the course up
 //   accent   small bits: rings, frames, chevrons
 //   slime    the slime tank's goo
+//   surfaces real textured surfaces instead of plastic (render/surfaces.js):
+//            one per colour; supportSurface / accentSurface for posts and
+//            trim; the colours then stand in where a part is drawn flat
 
 export const TRACK_THEMES = {
   toybox: {
@@ -18,6 +22,21 @@ export const TRACK_THEMES = {
     support: 0xf4f1ea,
     accent: 0xffd23f,
     slime: 0x7ddc3a,
+  },
+  workshop: {
+    label: 'Workshop',
+    // the marblecrafter's own: maple, walnut, cherry and oak rails, clear
+    // glass, brushed steel posts, brass trim
+    colors: [0xd9b98a, 0x6a4428, 0xb4623e, 0xd8a86a, 0x6a4428, 0xb4623e],
+    surfaces: ['maple', 'walnut', 'cherry', 'oak', 'walnut', 'cherry'],
+    finish: { rough: 0.4, clearcoat: 0.7 },
+    glass: { tint: 0xf4f9ff, share: 0.18, amt: 0.04 },
+    metal: { color: 0xc6cbd3, share: 0.12 },
+    support: 0xc6cbd3,
+    supportSurface: 'steel',
+    accent: 0xd9a74e,
+    accentSurface: 'brass',
+    slime: 0xffa62b,
   },
   moon: {
     label: 'Moon base',

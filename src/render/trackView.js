@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { channelGeometry, chains, thickOutline } from './trackMesh.js';
+import { surfacePair } from './surfaces.js';
 import { trackGlassMaterial, GLASS_LAYER } from './glassPass.js';
 import { TRACK_THEMES } from './themes.js';
 import { injectCaustics } from './caustics.js';
@@ -73,7 +74,7 @@ let _theme = TRACK_THEMES.toybox;
 // near-colourless default so it reads as coloured glass
 const glassMat = () =>
   _env
-    ? trackGlassMaterial(_env, _theme.glass ? _theme.glass.tint : 0xeaf7ff, CUT, { tintAmt: _theme.glass ? 0.3 : 0.06 })
+    ? trackGlassMaterial(_env, _theme.glass ? _theme.glass.tint : 0xeaf7ff, CUT, { tintAmt: _theme.glass ? _theme.glass.amt ?? 0.3 : 0.06 })
     : withCutaway(new THREE.MeshPhysicalMaterial({ color: 0xe6f6ff, roughness: 0.04, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
 const metalMat = (color = 0xdfe4ea) => withCutaway(new THREE.MeshStandardMaterial({ color, roughness: 0.18, metalness: 1 }));
 
@@ -184,6 +185,15 @@ export class TrackView {
     const key = kind + ':' + color;
     if (!this.mats[key]) {
       const th = this.theme;
+      // a theme of real surfaces: wood rails, steel posts, brass trim
+      const surf =
+        th.surfaces && kind !== 'glass'
+          ? kind === 'metal' ? 'steel'
+          : kind === 'support' ? th.supportSurface || 'steel'
+          : kind === 'accent' ? th.accentSurface || 'brass'
+          : th.surfaces[color % th.surfaces.length]
+          : null;
+      if (surf) return (this.mats[key] = surfacePair(surf));
       this.mats[key] =
         kind === 'glass' ? glassMat()
         : kind === 'metal' ? metalMat(th.metal ? th.metal.color : undefined)
@@ -217,6 +227,12 @@ export class TrackView {
     this.supports();
     this.finish();
     if (this.laps > 1 && this.track.lift) this.lift(this.track.lift);
+    // textured surfaces follow a channel's path; everything else (bowls,
+    // boards, posts) takes the projected version
+    this.group.traverse((o) => {
+      const m = o.material;
+      if (m && m.userData && m.userData.tri && !(o.geometry && o.geometry.userData.pathUv)) o.material = m.userData.tri;
+    });
   }
 
   // The lap lift: a glass tube along its path, a lattice tower round the
@@ -283,6 +299,7 @@ export class TrackView {
 
   channel(p) {
     const g = channelGeometry(p);
+    g.userData.pathUv = true;
     const look = p.spin ? p.material : this.styleOf(p);
     const m = this.mat(look, p.color);
     if (p.spin) {
@@ -587,7 +604,7 @@ export class TrackView {
     const pivot = new THREE.Group();
     base.add(pivot);
     const W = p.W, D = p.D, T = 0.24;
-    const plateM = plasticMat(new THREE.Color(th.colors[p.color % th.colors.length]).getHex(), th.finish);
+    const plateM = this.mat('plastic', p.color);
     const metalM = new THREE.MeshStandardMaterial({ color: 0xe8ebf0, roughness: 0.16, metalness: 1 });
     const darkM = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.45, metalness: 0.6 });
     // the top: a fine grid with the pockets pressed into it; then a skirt
@@ -1130,7 +1147,7 @@ export class TrackView {
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, p.width + 0.6, 16), metalMat());
     hub.rotation.x = Math.PI / 2;
     wheel.add(hub);
-    const pm = new THREE.MeshPhysicalMaterial({ color: this.theme.colors[(p.index + 5) % this.theme.colors.length], roughness: 0.35, clearcoat: 0.6 });
+    const pm = this.mat('plastic', p.index + 5);
     for (let k = 0; k < p.n; k++) {
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, p.R, p.width - 0.1), pm);
       const a = (k * Math.PI * 2) / p.n;
@@ -1207,7 +1224,7 @@ export class TrackView {
       }
     }
     const geo = new THREE.CylinderGeometry(1, 1, 1, 10);
-    const mat = withCutaway(new THREE.MeshStandardMaterial({ color: this.theme.support, roughness: 0.6, metalness: 0.1 }));
+    const mat = this.mat('support', 0);
     const inst = new THREE.InstancedMesh(geo, mat, poles.length);
     const m = new THREE.Matrix4();
     poles.forEach(([x, y0, z, y1, r = 0.13], i) => {
