@@ -1,0 +1,387 @@
+// A race, start to finish: fly-over intro, the grid, countdown, the race
+// with the broadcast overlay and cameras, the finish.
+
+import * as THREE from 'three';
+import { Environment } from '../render/env.js';
+import { World } from '../physics/world.js';
+import { generateTrack } from '../track/generator.js';
+import { TrackView } from '../render/trackView.js';
+import { MarbleView } from '../render/marbleView.js';
+import { Race } from '../race/race.js';
+import { Director } from '../race/director.js';
+import { Hud, prettyFeature } from '../ui/hud.js';
+import { RNG } from '../rng.js';
+import { ordinal } from '../ui/dom.js';
+
+const SAY_FEATURE = {
+  'THE SPIRAL': 'Down the spiral!',
+  'THE FUNNEL': 'Into the funnel!',
+  'LOOP-THE-LOOP': 'Loop the loop!',
+  'BIG AIR': 'Big jump coming up!',
+  PLINKO: 'Plinko time!',
+  'THE DROP': 'Watch out for the drop!',
+  'PINBALL ALLEY': 'Pinball alley!',
+  WINDMILLS: 'Through the windmills!',
+  'BOOST STRIP': 'Boost!',
+  'THE TUMBLER': 'Into the tumbler!',
+  'THE RAILS': 'Onto the rails!',
+};
+
+export class RaceStage {
+  constructor(game, cfg) {
+    this.game = game;
+    this.app = game.app;
+    this.cfg = cfg;
+    const app = this.app;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(50, app.width / app.height, 0.05, 2500);
+    const rng = new RNG('look:' + cfg.seed);
+    const sky = cfg.sky || rng.weighted({ day: 7, sunset: 2, night: 1 });
+    this.env = new Environment(app.renderer, this.scene, sky);
+    this.world = new World();
+    this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium' });
+    this.trackView = new TrackView(this.scene, this.track, this.world);
+    // the draw: shuffle grid positions
+    const order = cfg.defs.map((_, i) => i);
+    const drawRng = new RNG('draw:' + cfg.seed + ':' + Date.now());
+    drawRng.shuffle(order);
+    this.race = new Race(this.world, this.track, cfg.defs, { gridOrder: order, onEvent: (e) => this.onEvent(e) });
+    this.views = this.race.racers.map((r) => {
+      const v = new MarbleView(r.def, this.env);
+      v.setRadius(r.ball.r);
+      v.racer = r;
+      this.scene.add(v.object);
+      return v;
+    });
+    this.mine = cfg.mine || new Set();
+    this.director = new Director(this.camera, app.canvas, this.track, this.world);
+    this.hud = new Hud(game, this.race, {
+      mine: this.mine,
+      camera: game.store.settings.camera || 'tv',
+      ownerOf: (def) => cfg.owners?.get(def.id),
+      onFocus: (r) => this.focusOn(r, true),
+      onCamera: (m) => this.setCamera(m),
+      onSpeed: () => this.cycleSpeed(),
+      onSound: () => this.toggleSound(),
+      onQuit: () => cfg.onQuit && cfg.onQuit(),
+    });
+    game.showScreen(this.hud.root);
+    this.speed = 1;
+    this.acc = 0;
+    this.phase = 'intro';
+    this.phaseT = 0;
+    this.lastLead = -10;
+    this.lastFeatureSay = -10;
+    this.saidFeatures = new Set();
+    this.shadowI = 0;
+    this.doneT = 0;
+    this.userFocused = false;
+    this.focusOn(this.defaultFocus(), false);
+    this.setCamera(game.store.settings.camera || 'tv', false);
+    this.director.startIntro(cfg.introDur ?? 6.5);
+    this.hud.showIntro(this.track.name, cfg.ownerName);
+    game.sound.unlock();
+    game.announcer.say(cfg.ownerName ? `Welcome to ${this.track.name}! ${cfg.ownerName}'s very own track!` : `Welcome to ${this.track.name}!`, 2);
+    this._raycast = new THREE.Raycaster();
+  }
+
+  defaultFocus() {
+    const mine = this.race.racers.filter((r) => this.mine.has(r.def.id));
+    if (!mine.length) return this.race.leader || this.race.racers[0];
+    mine.sort((a, b) => a.place - b.place);
+    return mine[0];
+  }
+
+  focusOn(r, byUser) {
+    if (!r) return;
+    if (byUser) this.userFocused = true;
+    this.focus = r;
+    this.director.setTarget(r);
+    this.hud.setFocus(r);
+  }
+
+  setCamera(m, save = true) {
+    this.director.setMode(m);
+    this.hud.setCamera(m);
+    if (save) this.game.store.setSetting('camera', m);
+  }
+
+  cycleSpeed() {
+    this.speed = this.speed === 1 ? 2 : this.speed === 2 ? 0.5 : 1;
+    this.hud.setSpeed(this.speed);
+  }
+
+  toggleSound() {
+    const on = !this.game.sound.on;
+    this.game.setSound(on);
+    this.hud.setSound(on);
+  }
+
+  resize(w, h) {
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ------------------------------------------------------------ events
+  onEvent(e) {
+    const g = this.game;
+    const name = (r) => escapeHtml(r.name);
+    if (e.type === 'countdown') {
+      this.hud.countdown(e.n);
+      g.sound.beep(false);
+    } else if (e.type === 'go') {
+      this.hud.countdown(0);
+      g.sound.beep(true);
+      g.sound.cheer(0.8, 2.5);
+      g.announcer.say("And they're off!", 2);
+    } else if (e.type === 'lead') {
+      if (this.race.t - this.lastLead > 4 && this.race.t > 3) {
+        this.lastLead = this.race.t;
+        this.hud.callout(`New leader: <b>${name(e.racer)}</b>`);
+        g.announcer.say(`${e.racer.name} takes the lead!`);
+      }
+    } else if (e.type === 'finish') {
+      const mine = this.mine.has(e.racer.def.id);
+      if (e.place === 1) {
+        this.hud.callout(`<b>${name(e.racer)}</b> wins!`);
+        g.sound.fanfare();
+        g.sound.cheer(1.2, 3.5);
+        g.announcer.say(`${e.racer.name} wins it!`, 2);
+      } else if (mine) {
+        const [n, s] = ordinal(e.place);
+        this.hud.callout(`<b>${name(e.racer)}</b> finishes ${n}${s}!`);
+        g.sound.cheer(0.7, 1.8);
+        g.announcer.say(`${e.racer.name} finishes ${n}${s}!`, e.place <= 3 ? 2 : 1);
+      }
+      // follow my next marble still racing
+      if (this.focus === e.racer && !this.userFocused) {
+        const next = this.race.racers.filter((r) => !r.finished && this.mine.has(r.def.id)).sort((a, b) => a.place - b.place)[0];
+        if (next) setTimeout(() => this.focusOn(next, false), 1800);
+      }
+    } else if (e.type === 'air') {
+      if (e.racer === this.focus) {
+        this.hud.callout(`Big air! <b>${e.time.toFixed(1)}s</b>`);
+        g.sound.cheer(0.5, 1.2);
+      }
+    } else if (e.type === 'rescue') {
+      if (this.mine.has(e.racer.def.id) || e.racer === this.focus) {
+        this.hud.callout(`Rescue drone for <b>${name(e.racer)}</b>`);
+        g.sound.whoosh();
+      }
+    } else if (e.type === 'done') {
+      this.phase = 'done';
+      this.doneT = 0;
+    }
+  }
+
+  // ------------------------------------------------------------ frame
+  update(dt) {
+    const race = this.race;
+    this.phaseT += dt;
+    // physics (fixed steps; speed changes how much race time a frame gets)
+    if (this.phase !== 'intro') {
+      this.acc += dt * this.speed;
+      const w = this.world;
+      let n = 0;
+      let clacks = 0;
+      while (this.acc >= w.dt && n < 40) {
+        w.step();
+        race.afterStep(w.dt);
+        this.acc -= w.dt;
+        n++;
+        // sounds of collisions near the camera
+        if (clacks < 3) {
+          for (const r of race.racers) {
+            const b = r.ball;
+            if (b.lastHit > 2.2 && b.lastHitKind === 2) {
+              const d = this.camera.position.distanceTo(_v.set(b.px, b.py, b.pz));
+              if (d < 18) {
+                this.game.sound.clack(Math.min(1, b.lastHit / 8) * (1 - d / 18), 0);
+                if (++clacks >= 3) break;
+              }
+            }
+          }
+        }
+      }
+      if (n >= 40) this.acc = 0;
+      race.update(dt * this.speed);
+    }
+    if (this.phase === 'intro') {
+      // marbles settle on the grid while the camera flies
+      const w = this.world;
+      for (let i = 0; i < Math.round(dt / w.dt); i++) w.step();
+      if (!this.director.intro) {
+        this.phase = 'grid';
+        this.phaseT = 0;
+        this.hud.hideIntro();
+        this.hud.broadcast(true);
+      }
+    } else if (this.phase === 'grid') {
+      this.director.hold = true;
+      if (this.phaseT > 0.6 && race.state === 'grid') race.startCountdown(3);
+      if (race.state === 'running') {
+        this.phase = 'race';
+        this.phaseT = 0;
+      }
+    } else if (this.phase === 'race') {
+      // watch the gate drop and the pack pour out, then hand over
+      this.director.hold = this.phaseT < 2.2;
+      // follow my best-placed marble unless the kid picked one
+      if (!this.userFocused && this.mine.size) {
+        const f = this.defaultFocus();
+        if (f !== this.focus && !this.focus.finished && Math.abs(f.place - this.focus.place) > 0 && this.phaseT > 6) {
+          // only switch while both are racing
+          if (!f.finished && this.focus.finished) this.focusOn(f, false);
+        }
+      }
+      this._featureLines();
+    } else if (this.phase === 'done') {
+      this.doneT += dt;
+      if (this.doneT > 3.2 && !this.reported) {
+        this.reported = true;
+        this.cfg.onDone && this.cfg.onDone(this.results());
+      }
+    }
+    // marbles on screen
+    const alpha = this.world.dt > 0 ? Math.min(1, this.acc / this.world.dt) : 1;
+    const cam = this.camera.position;
+    for (const v of this.views) {
+      const r = v.racer;
+      if (r.rescue) {
+        v.object.position.set(r.ball.px, r.ball.py, r.ball.pz);
+      } else v.fromBall(r.ball, alpha);
+      v.tick(this.world.t, cam.distanceTo(v.object.position));
+    }
+    this._shadows();
+    this.trackView.update(this.world.t);
+    // camera + sun shadow box
+    const pack = this._pack();
+    this.director.update(dt, pack);
+    const tgt = this.focus ? _v.set(this.focus.ball.px, this.focus.ball.py, this.focus.ball.pz) : this.director.look;
+    this.env.follow(this.phase === 'intro' ? this.director.look : tgt, this.director.mode === 'free' || this.phase === 'intro' ? 46 : 24);
+    this.hud.update(dt);
+    this._rollSound();
+  }
+
+  // the marbles near the focus (for crane shots)
+  _pack() {
+    const f = this.focus;
+    if (!f) return null;
+    const c = _c.set(0, 0, 0);
+    let n = 0;
+    let rmax = 0;
+    for (const r of this.race.racers) {
+      if (Math.abs(r.progress - f.progress) < 10) {
+        c.x += r.ball.px; c.y += r.ball.py; c.z += r.ball.pz;
+        n++;
+      }
+    }
+    if (!n) return null;
+    c.divideScalar(n);
+    for (const r of this.race.racers) {
+      if (Math.abs(r.progress - f.progress) < 10) rmax = Math.max(rmax, Math.hypot(r.ball.px - c.x, r.ball.py - c.y, r.ball.pz - c.z));
+    }
+    return { c, n, r: rmax + 1 };
+  }
+
+  // is each marble in the shade of the track above it? (a few probes toward
+  // the sun, a couple of marbles per frame)
+  _shadows() {
+    const views = this.views;
+    if (!views.length) return;
+    const sd = this.env.sunDir;
+    for (let k = 0; k < 3; k++) {
+      const v = views[this.shadowI++ % views.length];
+      const b = v.racer.ball;
+      let lit = 1;
+      for (const d of [1.0, 2.0, 3.4, 5.5, 8.5]) {
+        _probe.px = b.px + sd.x * d;
+        _probe.py = b.py + sd.y * d;
+        _probe.pz = b.pz + sd.z * d;
+        _hit.n = 0;
+        for (const q of this.world.piecesNear(_probe.px, _probe.py, _probe.pz)) {
+          if (q.type === 'gap' || q.material === 'glass') continue;
+          q.collide(_probe, _hitWorld);
+          if (_hit.n) break;
+        }
+        if (_hit.n) {
+          lit = 0.15;
+          break;
+        }
+      }
+      v.lightWant = lit;
+    }
+    for (const v of views) {
+      const w = v.lightWant ?? 1;
+      v.light += (w - v.light) * 0.2;
+    }
+  }
+
+  _rollSound() {
+    const cam = this.camera.position;
+    let level = 0;
+    let sp = 0;
+    for (const r of this.race.racers) {
+      const b = r.ball;
+      if (!b.inContact || b.frozen) continue;
+      const d = Math.hypot(b.px - cam.x, b.py - cam.y, b.pz - cam.z);
+      const w = Math.max(0, 1 - d / 22);
+      const s = r.speed;
+      level += w * Math.min(1, s / 10);
+      sp = Math.max(sp, s * w);
+    }
+    this.game.sound.roll(Math.min(1, level * 0.6), sp);
+  }
+
+  _featureLines() {
+    const L = this.race.leader;
+    if (!L || L.finished) return;
+    const f = L.feature;
+    if (!f || this.saidFeatures.has(f) || this.race.t - this.lastFeatureSay < 6) return;
+    if (SAY_FEATURE[f]) {
+      this.saidFeatures.add(f);
+      this.lastFeatureSay = this.race.t;
+      this.game.announcer.say(SAY_FEATURE[f]);
+    }
+  }
+
+  results() {
+    return this.race.order.map((r, i) => ({
+      def: r.def,
+      place: i + 1,
+      finished: r.finished,
+      time: r.finished ? r.finishTime : null,
+      topSpeed: r.topSpeed,
+      bestAir: r.bestAir,
+      hits: r.hits,
+      rescues: r.rescues,
+      mine: this.mine.has(r.def.id),
+    }));
+  }
+
+  render(r) {
+    r.render(this.scene, this.camera);
+  }
+
+  dispose() {
+    this.director.dispose();
+    for (const v of this.views) v.dispose();
+    this.game.sound.silenceRoll();
+    this.scene.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+    });
+    if (this.env.envRT) this.env.envRT.dispose();
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+const _v = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _probe = { px: 0, py: 0, pz: 0, r: 0.18, id: -55 };
+const _hit = { n: 0 };
+const _hitWorld = { contact() { _hit.n++; } };
+
+export { prettyFeature };

@@ -7,7 +7,7 @@ import { STYLE_ORDER, makeMarble, randomMarble } from './marbles/catalog.js';
 
 export function showroom(qs) {
   const canvas = document.getElementById('view');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: qs.has('shot') });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: qs.has('icon'), preserveDrawingBuffer: qs.has('shot') });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
@@ -23,6 +23,32 @@ export function showroom(qs) {
   scene.add(floor);
   scene.fog = null;
 
+  if (qs.has('icon')) {
+    // one big marble on a clear background (for the app icon)
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
+    renderer.setClearColor(0x000000, 0);
+    scene.background = null;
+    env.sky.visible = false;
+    floor.visible = false;
+    const v = new MarbleView(makeMarble(qs.get('icon') || 'ink', {}, 11), env);
+    v.setRadius(1);
+    v.mesh.rotation.set(0.5, 2.1, 0.2);
+    scene.add(v.object);
+    camera.fov = 30;
+    camera.position.set(0, 0.6, 4.6);
+    camera.lookAt(0, 0, 0);
+    camera.aspect = 1;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight, false);
+    const loop = () => {
+      v.tick(2.5, 2);
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    };
+    loop();
+    return;
+  }
   const which = qs.get('styles') ? qs.get('styles').split(',') : STYLE_ORDER;
   const random = qs.has('random');
   const cols = +(qs.get('cols') || 5);

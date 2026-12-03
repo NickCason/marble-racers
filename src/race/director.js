@@ -1,0 +1,360 @@
+// Race cameras.
+//   tv      the director: trackside cameras that pan with the action, chase
+//           shots, overheads of the pack, special angles at features; cuts
+//           every few seconds or when the shot goes stale
+//   follow  third person behind the chosen marble; drag to orbit, pinch or
+//           wheel to zoom
+//   pov     riding the marble (first person), looking where it's going
+//   free    orbit the whole track
+// Every mode eases the camera; the camera is never put inside the track's
+// walls (pushed out with the physics' own contact test).
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+const _pt = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1 };
+
+export class Director {
+  constructor(camera, canvas, track, world) {
+    this.camera = camera;
+    this.track = track;
+    this.world = world;
+    this.mode = 'tv';
+    this.target = null; // Racer
+    this.pos = new THREE.Vector3();
+    this.look = new THREE.Vector3();
+    this.wantPos = new THREE.Vector3();
+    this.wantLook = new THREE.Vector3();
+    this.fov = 50;
+    this.wantFov = 50;
+    this.vel = new THREE.Vector3(0, 0, 1); // smoothed travel direction of the target
+    // follow-mode orbit offsets
+    this.yaw = 0;
+    this.pitch = 0.32;
+    this.dist = 4.6;
+    // tv state
+    this.shot = null;
+    this.shotT = 0;
+    this.cutCooldown = 0;
+    this.rng = 1;
+    this.controls = new OrbitControls(camera, canvas);
+    this.controls.enabled = false;
+    this.controls.enableDamping = true;
+    this.canvas = canvas;
+    this._bind();
+    this.intro = null;
+    this.hold = false; // the start-grid shot (before and just after GO)
+  }
+
+  setMode(m) {
+    this.mode = m;
+    this.controls.enabled = m === 'free';
+    if (m === 'free') {
+      this.controls.target.copy(this.look);
+      this.controls.update();
+    }
+    if (m === 'tv') this.shot = null;
+    if (m === 'follow') {
+      this.yaw = 0;
+      this.pitch = 0.32;
+    }
+  }
+
+  setTarget(r) {
+    if (this.target !== r) {
+      this.target = r;
+      if (this.mode === 'tv') this.shot = null;
+    }
+  }
+
+  // a fly-over of the whole track before the start
+  startIntro(dur = 6) {
+    const b = this.track.bounds;
+    const c = new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2);
+    const R = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2;
+    this.intro = { t: 0, dur, c, R };
+  }
+
+  _bind() {
+    const el = this.canvas;
+    let drag = null;
+    let pinch = null;
+    const pts = new Map();
+    this._pd = (e) => {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) drag = { x: e.clientX, y: e.clientY };
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: this.dist };
+        drag = null;
+      }
+    };
+    this._pm = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.mode !== 'follow') return;
+      if (pinch && pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        this.dist = Math.max(1.6, Math.min(16, (pinch.dist * pinch.d) / Math.max(20, d)));
+      } else if (drag) {
+        this.yaw -= (e.clientX - drag.x) * 0.008;
+        this.pitch = Math.max(-0.15, Math.min(1.35, this.pitch + (e.clientY - drag.y) * 0.006));
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+      }
+    };
+    this._pu = (e) => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0) drag = null;
+    };
+    this._wh = (e) => {
+      if (this.mode !== 'follow') return;
+      this.dist = Math.max(1.6, Math.min(16, this.dist * (1 + Math.sign(e.deltaY) * 0.1)));
+    };
+    el.addEventListener('pointerdown', this._pd);
+    addEventListener('pointermove', this._pm);
+    addEventListener('pointerup', this._pu);
+    addEventListener('pointercancel', this._pu);
+    el.addEventListener('wheel', this._wh, { passive: true });
+  }
+
+  dispose() {
+    const el = this.canvas;
+    el.removeEventListener('pointerdown', this._pd);
+    removeEventListener('pointermove', this._pm);
+    removeEventListener('pointerup', this._pu);
+    removeEventListener('pointercancel', this._pu);
+    el.removeEventListener('wheel', this._wh);
+    this.controls.dispose();
+  }
+
+  _rand() {
+    this.rng = (this.rng * 16807) % 2147483647;
+    return this.rng / 2147483647;
+  }
+
+  // position of a racer's marble (interpolated view position if available)
+  _tpos(r, out) {
+    const b = r.ball;
+    return out.set(b.px, b.py, b.pz);
+  }
+
+  update(dt, pack) {
+    const r = this.target;
+    // smoothed travel direction
+    if (r) {
+      const b = r.ball;
+      _v.set(b.vx, b.vy * 0.3, b.vz);
+      const sp = _v.length();
+      if (sp > 0.6) {
+        _v.divideScalar(sp);
+        this.vel.lerp(_v, 1 - Math.exp(-dt * 3.5)).normalize();
+      }
+    }
+    if (this.intro) {
+      this._intro(dt);
+    } else if (this.hold && this.mode !== 'free') {
+      this._startShot();
+    } else if (this.mode === 'free') {
+      this.controls.update();
+      this.pos.copy(this.camera.position);
+      this.look.copy(this.controls.target);
+      this.wantFov = 50;
+      this._applyFov(dt);
+      return;
+    } else if (!r) {
+      return;
+    } else if (this.mode === 'follow') {
+      this._follow(dt, r);
+    } else if (this.mode === 'pov') {
+      this._pov(dt, r);
+    } else {
+      this._tv(dt, r, pack);
+    }
+    // ease toward the wanted pose (pov is tighter)
+    const kp = this.mode === 'pov' && !this.intro ? 1 - Math.exp(-dt * 18) : this.snap ? 1 : 1 - Math.exp(-dt * (this.shot?.ease ?? 4));
+    const kl = this.mode === 'pov' && !this.intro ? 1 - Math.exp(-dt * 14) : this.snap ? 1 : 1 - Math.exp(-dt * 7);
+    this.pos.lerp(this.wantPos, kp);
+    this.look.lerp(this.wantLook, kl);
+    this.snap = false;
+    if (this.mode !== 'pov' || this.intro) this._unclip(this.pos);
+    this.camera.position.copy(this.pos);
+    this.camera.lookAt(this.look);
+    this._applyFov(dt);
+  }
+
+  _applyFov(dt) {
+    this.fov += (this.wantFov - this.fov) * (1 - Math.exp(-dt * 3));
+    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
+      this.camera.fov = this.fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  // keep the camera out of track walls: probe it like a small marble
+  _unclip(p) {
+    const probe = _probe;
+    probe.px = p.x; probe.py = p.y; probe.pz = p.z;
+    _hits.n = 0;
+    _hits.x = 0; _hits.y = 0; _hits.z = 0;
+    const list = this.world.piecesNear(p.x, p.y, p.z);
+    for (const q of list) {
+      if (q.type === 'gap') continue;
+      q.collide(probe, _fake);
+    }
+    if (_hits.n) p.set(p.x + _hits.x, p.y + _hits.y, p.z + _hits.z);
+  }
+
+  _intro(dt) {
+    const it = this.intro;
+    it.t += dt;
+    const f = Math.min(1, it.t / it.dur);
+    const a = -0.6 + f * 1.9;
+    const R = it.R * (1.25 - 0.25 * f);
+    this.wantPos.set(it.c.x + Math.sin(a) * R, it.c.y + R * (0.55 - 0.2 * f), it.c.z + Math.cos(a) * R);
+    this.wantLook.copy(it.c);
+    // last third: swoop down to the start gate
+    if (f > 0.68) {
+      const g = (f - 0.68) / 0.32;
+      const e = g * g * (3 - 2 * g);
+      const tray = this.track.startTray;
+      const s = tray.frameAtS(tray.len * 0.4);
+      _w.set(s.px - s.tx * 6 + s.bx * 4.5, s.py - s.ty * 6 + s.by * 4.5, s.pz - s.tz * 6 + s.bz * 4.5);
+      this.wantPos.lerp(_w, e);
+      this.wantLook.lerp(_v.set(s.px + s.tx * 2, s.py, s.pz + s.tz * 2), e);
+    }
+    if (it.t === dt) {
+      this.pos.copy(this.wantPos);
+      this.look.copy(this.wantLook);
+    }
+    this.wantFov = 48;
+    if (f >= 1) this.intro = null;
+  }
+
+  // behind and above the start tray, looking down the grid at the gate
+  _startShot() {
+    const tray = this.track.startTray;
+    const s = tray.frameAtS(tray.len * 0.4);
+    this.wantPos.set(s.px - s.tx * 6 + s.bx * 4.5, s.py - s.ty * 6 + s.by * 4.5, s.pz - s.tz * 6 + s.bz * 4.5);
+    this.wantLook.set(s.px + s.tx * 2, s.py, s.pz + s.tz * 2);
+    this.wantFov = 48;
+  }
+
+  _follow(dt, r) {
+    const p = this._tpos(r, _w);
+    const v = this.vel;
+    const baseYaw = Math.atan2(v.x, v.z);
+    const yaw = baseYaw + Math.PI + this.yaw;
+    const d = this.dist * (r.ball.r / 0.5) ** 0.4;
+    const cp = Math.cos(this.pitch);
+    this.wantPos.set(p.x + Math.sin(yaw) * cp * d, p.y + Math.sin(this.pitch) * d + 0.3, p.z + Math.cos(yaw) * cp * d);
+    this.wantLook.set(p.x + v.x * 1.2, p.y + 0.25, p.z + v.z * 1.2);
+    this.wantFov = 52;
+  }
+
+  _pov(dt, r) {
+    const p = this._tpos(r, _w);
+    const v = this.vel;
+    const up = r.ball.r * 0.9 + 0.12;
+    this.wantPos.set(p.x - v.x * 0.35, p.y + up, p.z - v.z * 0.35);
+    this.wantLook.set(p.x + v.x * 6, p.y + up * 0.6 + v.y * 6, p.z + v.z * 6);
+    this.wantFov = 78;
+  }
+
+  // ---------------------------------------------------------------- tv
+  _tv(dt, r, pack) {
+    this.shotT += dt;
+    this.cutCooldown -= dt;
+    const s = this.shot;
+    const p = this._tpos(r, _w);
+    let stale = !s;
+    if (s) {
+      if (this.shotT > s.max) stale = true;
+      if (s.kind === 'trackside') {
+        // gone past: the marble is behind the camera or far away
+        _v.set(p.x - s.pos.x, p.y - s.pos.y, p.z - s.pos.z);
+        const d = _v.length();
+        if (d > 22 || (this.shotT > 1.5 && d > 9 && r.progress > s.s + 4)) stale = true;
+      }
+      if (s.kind === 'feature' && r.feature !== s.label) stale = this.shotT > 1.2;
+    }
+    if (stale && this.cutCooldown <= 0) this._cut(r, pack);
+    const shot = this.shot;
+    if (!shot) return;
+    if (shot.kind === 'trackside' || shot.kind === 'feature') {
+      this.wantPos.copy(shot.pos);
+      this.wantLook.set(p.x, p.y, p.z);
+      const d = shot.pos.distanceTo(p);
+      // zoom to keep the marble a good size
+      this.wantFov = Math.max(18, Math.min(55, (Math.atan2(2.2, d) * 360) / Math.PI));
+    } else if (shot.kind === 'chase') {
+      const v = this.vel;
+      const yaw = Math.atan2(v.x, v.z) + Math.PI + shot.side;
+      this.wantPos.set(p.x + Math.sin(yaw) * shot.dist, p.y + shot.h, p.z + Math.cos(yaw) * shot.dist);
+      this.wantLook.set(p.x + v.x * 2, p.y, p.z + v.z * 2);
+      this.wantFov = 50;
+    } else if (shot.kind === 'crane') {
+      // high, looking down at the target and the marbles near it
+      const c = pack && pack.n > 1 ? pack.c : p;
+      this.wantPos.set(c.x + shot.ox, c.y + shot.h, c.z + shot.oz);
+      this.wantLook.set(c.x, c.y, c.z);
+      this.wantFov = Math.max(30, Math.min(60, (pack ? pack.r : 3) * 9));
+    }
+  }
+
+  _cut(r, pack) {
+    const tr = this.track;
+    const kinds = [];
+    const feat = r.feature;
+    if (feat && feat !== 'FINISH' && (!this.shot || this.shot.label !== feat)) kinds.push('feature', 'feature');
+    kinds.push('trackside', 'trackside', 'chase', 'crane');
+    const kind = kinds[Math.floor(this._rand() * kinds.length)];
+    const p = this._tpos(r, _w);
+    const shot = { kind, label: feat, max: 5 + this._rand() * 3, pos: new THREE.Vector3(), s: r.progress, ease: 5, side: 0, dist: 5, h: 2.5, ox: 0, oz: 0 };
+    if (kind === 'trackside' || kind === 'feature') {
+      // a camera post ahead of the marble, off to one side, a bit above
+      const ahead = kind === 'feature' ? 4 : 7 + this._rand() * 8;
+      const s = Math.min(tr.length - 1, r.progress + ahead);
+      tr.pointAt(s, _pt);
+      const side = this._rand() < 0.5 ? -1 : 1;
+      const hx = _pt.dz, hz = -_pt.dx; // horizontal perpendicular
+      const hl = Math.hypot(hx, hz) || 1;
+      const off = kind === 'feature' ? 7 : 4.5 + this._rand() * 3;
+      shot.pos.set(_pt.x + (hx / hl) * side * off, _pt.y + 2 + this._rand() * 3.5, _pt.z + (hz / hl) * side * off);
+      if (kind === 'feature') shot.pos.y += 3;
+      shot.s = s;
+      shot.ease = 50; // posts don't drift: cut straight there
+      this.snap = true;
+    } else if (kind === 'chase') {
+      shot.side = (this._rand() - 0.5) * 1.2;
+      shot.dist = 4 + this._rand() * 3;
+      shot.h = 1.5 + this._rand() * 2;
+      shot.ease = 3;
+    } else {
+      const a = this._rand() * Math.PI * 2;
+      shot.ox = Math.sin(a) * 5;
+      shot.oz = Math.cos(a) * 5;
+      shot.h = 10 + this._rand() * 5;
+      shot.ease = 2.5;
+    }
+    this.shot = shot;
+    this.shotT = 0;
+    this.cutCooldown = 2.2;
+    void p;
+  }
+}
+
+const _probe = { px: 0, py: 0, pz: 0, r: 0.35, id: -77, vx: 0, vy: 0, vz: 0 };
+const _hits = { n: 0, x: 0, y: 0, z: 0 };
+const _fake = {
+  contact(b, nx, ny, nz, depth) {
+    _hits.n++;
+    _hits.x += nx * depth;
+    _hits.y += ny * depth;
+    _hits.z += nz * depth;
+  },
+};

@@ -1,0 +1,200 @@
+// The broadcast overlay: LIVE bug + race clock, the standings tower, the
+// lower third for the marble the camera is on, the progress strip, camera
+// buttons, callouts and the countdown.
+
+import { h, icon, ordinal, fmtTime } from './dom.js';
+import { chipFor } from '../marbles/thumbs.js';
+import { marbleStats } from '../marbles/physics.js';
+
+const ROW = 2.05 * 16 + 3; // px per tower row (approx; recomputed from layout)
+
+export class Hud {
+  constructor(game, race, opts) {
+    this.game = game;
+    this.app = game.app;
+    this.race = race;
+    this.opts = opts;
+    this.focus = null;
+    this.t = 0;
+    this.towerT = 0;
+    const tr = race.track;
+    // tower rows
+    this.rows = new Map();
+    const tower = h('div', { class: 'tower' });
+    for (const r of race.racers) {
+      const mine = opts.mine.has(r.def.id);
+      const row = h(
+        'div',
+        { class: 'tr' + (mine ? ' mine' : ''), onclick: () => opts.onFocus(r) },
+        h('div', { class: 'pos' }, '–'),
+        chipFor(this.app, r.def),
+        h('div', { class: 'nm' }, r.name),
+        h('div', { class: 'gap' }, ''),
+      );
+      row.style.position = 'absolute';
+      row.style.left = '0';
+      row.style.right = '0';
+      tower.appendChild(row);
+      this.rows.set(r, { el: row, pos: row.children[0], gap: row.children[3], y: -1, mine });
+    }
+    this.tower = tower;
+    // lower third
+    this.lowerPlace = h('div', { class: 'place slant' }, h('span', null, '1', h('sup', null, 'st')));
+    this.lowerChip = h('div', { class: 'chip' });
+    this.lowerName = h('div', { class: 'nm' }, '');
+    this.lowerSub = h('div', { class: 'sub' }, '');
+    this.lowerSpeed = h('b', null, '0');
+    this.lower = h(
+      'div',
+      { class: 'lower' },
+      this.lowerPlace,
+      h('div', { class: 'card slant' }, h('div', { class: 'row', style: { gap: '12px' } }, this.lowerChip, h('div', null, this.lowerName, this.lowerSub))),
+      h('div', { class: 'speed slant' }, h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end' } }, this.lowerSpeed, h('span', null, 'km/h'))),
+    );
+    // progress strip
+    this.strip = h('div', { class: 'strip' }, h('div', { class: 'line' }), h('div', { class: 'flag' }));
+    this.dots = new Map();
+    for (const f of tr.features) {
+      if (f.label === 'FINISH') continue;
+      const x = (f.s0 / tr.finishS) * 100;
+      if (x > 96) continue;
+      this.strip.appendChild(h('div', { class: 'feat', style: { left: x + '%' } }, prettyFeature(f.label)));
+    }
+    for (const r of race.racers) {
+      const mine = opts.mine.has(r.def.id);
+      const d = h('div', { class: 'dot' + (mine ? ' mine' : '') });
+      d.style.background = dotColor(r.def);
+      this.strip.appendChild(d);
+      this.dots.set(r, d);
+    }
+    // camera buttons
+    const cam = (mode, ic, label) =>
+      h('button', { class: 'cam-' + mode, 'aria-label': label, title: label, onclick: () => opts.onCamera(mode) }, icon(ic), h('span', null, label));
+    this.cams = h('div', { class: 'cams' }, cam('tv', 'tv', 'TV'), cam('follow', 'follow', 'Follow'), cam('pov', 'eye', 'Ride along'), cam('free', 'free', 'Look around'));
+    // race bar: speed + sound + quit
+    this.speedBtn = h('button', { 'aria-label': 'Race speed', onclick: () => opts.onSpeed() }, '1×');
+    this.soundBtn = h('button', { 'aria-label': 'Sound', onclick: () => opts.onSound() }, icon('sound'));
+    this.racebar = h('div', { class: 'racebar' }, this.speedBtn, this.soundBtn, h('button', { 'aria-label': 'Leave race', onclick: () => opts.onQuit() }, icon('home')));
+    // bug
+    this.clock = h('div', { class: 'clock slant' }, h('span', null, '0.00'));
+    this.bug = h('div', { class: 'bug' }, h('div', { class: 'live slant' }, h('span', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, h('i'), 'Live')), h('div', { class: 'name slant' }, h('span', null, tr.name)), this.clock);
+    this.calloutEl = h('div', { class: 'callout' }, h('div', { class: 'in' }));
+    this.countEl = h('div', { class: 'countdown' });
+    this.introEl = h('div', { class: 'intro-title hide' });
+    this.root = h('div', { class: 'hud' }, this.bug, this.tower, this.strip, this.lower, this.cams, this.racebar, this.calloutEl, this.countEl, this.introEl);
+    this.setCamera(opts.camera || 'tv');
+    this.broadcast(false);
+  }
+
+  // during the intro fly-over only the title shows
+  broadcast(on) {
+    for (const el of [this.bug, this.tower, this.strip, this.lower]) el.classList.toggle('hide', !on);
+  }
+
+  showIntro(trackName, owner) {
+    this.introEl.classList.remove('hide');
+    this.introEl.innerHTML = '';
+    this.introEl.append(h('div', { class: 'k shadowtext' }, owner ? `${owner}'s track` : 'Welcome to'), h('h1', { class: 'shadowtext' }, trackName));
+  }
+
+  hideIntro() {
+    this.introEl.classList.add('hide');
+  }
+
+  setCamera(mode) {
+    for (const b of this.cams.children) b.classList.toggle('on', b.classList.contains('cam-' + mode));
+  }
+
+  setSpeed(s) {
+    this.speedBtn.textContent = s === 1 ? '1×' : s < 1 ? '½×' : '2×';
+    this.speedBtn.classList.toggle('on', s !== 1);
+  }
+
+  setSound(on) {
+    this.soundBtn.innerHTML = '';
+    this.soundBtn.appendChild(icon(on ? 'sound' : 'mute'));
+  }
+
+  setFocus(r) {
+    if (this.focus === r) return;
+    this.focus = r;
+    this.lowerChip.replaceWith((this.lowerChip = chipFor(this.app, r.def)));
+    this.lowerName.textContent = r.name;
+    const st = marbleStats(r.def);
+    const mine = this.opts.mine.has(r.def.id);
+    this.lowerSub.textContent = (mine ? (this.opts.ownerOf(r.def) || 'Your') + "'s marble · " : '') + 'speed ' + st.speed + ' · grip ' + st.grip + ' · bounce ' + st.bounce;
+    for (const [rr, row] of this.rows) row.el.classList.toggle('focus', rr === r);
+  }
+
+  callout(html) {
+    const el = this.calloutEl;
+    el.firstChild.innerHTML = html;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+  }
+
+  countdown(n) {
+    this.countEl.innerHTML = '';
+    const go = n === 0;
+    const el = h('div', { class: 'n pop' + (go ? ' go' : '') }, go ? 'Go!' : String(n));
+    this.countEl.appendChild(el);
+  }
+
+  update(dt) {
+    const race = this.race;
+    this.t += dt;
+    this.clock.firstChild.textContent = fmtTime(race.state === 'grid' || race.state === 'countdown' ? 0 : race.t);
+    const f = this.focus;
+    if (f) {
+      this.lowerSpeed.textContent = String(Math.round(f.speed * 3.6));
+      const [n, suf] = ordinal(f.place);
+      const ps = this.lowerPlace.firstChild;
+      if (ps.firstChild.textContent !== String(n)) {
+        ps.firstChild.textContent = String(n);
+        ps.lastChild.textContent = suf;
+      }
+    }
+    this.towerT -= dt;
+    if (this.towerT > 0) return;
+    this.towerT = 0.12;
+    // tower: order and gaps
+    const rowH = this.tower.firstChild ? this.tower.firstChild.offsetHeight + 3 : ROW;
+    race.order.forEach((r, i) => {
+      const row = this.rows.get(r);
+      const y = i * rowH;
+      if (row.y !== y) {
+        row.el.style.transform = `translateY(${y}px) skewX(-12deg)`;
+        row.y = y;
+      }
+      row.pos.textContent = String(i + 1);
+      row.el.classList.toggle('p1', i === 0);
+      row.el.classList.toggle('done', r.finished);
+      let g = '';
+      if (r.finished) g = i === 0 ? fmtTime(r.finishTime) : '+' + (r.finishTime - race.winnerTime).toFixed(2);
+      else if (i === 0 || race.state !== 'running') g = '';
+      else g = '+' + Math.max(0, r.gap).toFixed(1);
+      if (row.gap.textContent !== g) row.gap.textContent = g;
+    });
+    this.tower.style.height = race.order.length * rowH + 'px';
+    // strip
+    const fin = race.track.finishS;
+    for (const [r, d] of this.dots) {
+      const x = Math.max(0, Math.min(1, r.progress / fin)) * 100;
+      d.style.left = x + '%';
+    }
+  }
+}
+
+function prettyFeature(label) {
+  const map = { 'THE SPIRAL': 'Spiral', 'THE FUNNEL': 'Funnel', 'LOOP-THE-LOOP': 'Loop', 'BIG AIR': 'Jump', PLINKO: 'Plinko', 'THE DROP': 'Drop', 'PINBALL ALLEY': 'Bumpers', WINDMILLS: 'Windmills', 'BOOST STRIP': 'Boost', 'THE TUMBLER': 'Tumbler', 'THE RAILS': 'Rails', 'THE ROLLERS': 'Bumps' };
+  return map[label] || label;
+}
+
+export function dotColor(def) {
+  if (def.style === 'ink') return 'conic-gradient(#ff4d5e, #ffd23f, #3ccf6e, #2fb8ff, #b05cff, #ff4d5e)';
+  if (def.style === 'voxel') return 'conic-gradient(#e3000b 0 25%, #ffd500 0 50%, #00a650 0 75%, #0090ff 0)';
+  return def.colors?.[0] || '#fff';
+}
+
+export { prettyFeature };
