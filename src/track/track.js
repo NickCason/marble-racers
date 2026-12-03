@@ -117,6 +117,7 @@ export class Track {
   }
 
   _spawnOn(p, local, r) {
+    if (p.spawnOn) return p.spawnOn(local, r);
     if (p.type === 'channel') {
       const f = p.frameAtS(Math.max(0.3, Math.min(p.len - 0.3, local)));
       const up = r + 0.25;

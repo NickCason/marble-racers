@@ -22,6 +22,7 @@ import { LapLift } from './lift.js';
 import { SlimeTank } from './slime.js';
 import { Board, TunnelTube } from './board.js';
 import { StartPlate, StartFunnel } from './startgate.js';
+import { Tumbler } from './tumbler.js';
 import { defaultScene } from '../scenes.js';
 
 const DEG = Math.PI / 180;
@@ -666,17 +667,44 @@ class Generator {
     });
   }
 
+  // ---- the tumbler: a big glass drum turning on a downhill axis, vanes
+  // inside that scoop marbles up and drop them (track/tumbler.js)
   f_tumbler() {
     return this.attempt(() => {
       const step = this.begin('tumbler');
-      const tube = makeProfile('tube', { w: 2.4 });
-      const L = this.rng.float(7, 10);
-      // straight, so the spinning tube can turn about its own axis
-      this.addChannel(step, B.straight(step.turtle, 2, this.t.pitch), this.profileFor('std'), {});
-      this.addChannel(step, B.straight(step.turtle, L, -5 * DEG), tube, { kind: 'tumbler', spin: this.rng.sign() * this.rng.float(3, 4.5), material: 'glass', feature: 'THE TUMBLER' });
-      this.addChannel(step, B.straight(step.turtle, 2, -5 * DEG), this.profileFor('std'), {});
+      const t = step.turtle;
+      const rng = this.rng;
+      this.addChannel(step, B.straight(t, 3, -4 * DEG), this.profileFor('std'), { kind: 'tumbler' });
+      const e = t.frame();
+      const R = rng.float(2.4, 2.8);
+      const L = rng.float(8, 10.5);
+      const tilt = rng.float(1.5, 3) * DEG;
+      const hx = Math.sin(t.yaw), hz = Math.cos(t.yaw);
+      const T = [hx * Math.cos(tilt), -Math.sin(tilt), hz * Math.cos(tilt)];
+      const V = [hx * Math.sin(tilt), Math.cos(tilt), hz * Math.sin(tilt)];
+      // the axis sits R above the chute's floor, just past its end
+      const A = [e.p[0] + V[0] * R + T[0] * 0.15, e.p[1] + V[1] * R + T[1] * 0.15, e.p[2] + V[2] * R + T[2] * 0.15];
+      const tb = new Tumbler(A, T, V, { R, L, vanes: 4, vh: 0.82, w: rng.sign() * rng.float(1.25, 1.6), mouthW: 1.95, color: this.nextColor() });
+      step.route.push(tb);
+      step.g1 += tb.len;
+      for (let a = 0; a <= L + 0.01; a += 1.2) {
+        const q = tb._world(a, 0, 0);
+        step.spheres.push(q[0], q[1], q[2], R + 0.7, step.g1 - tb.len + a);
+      }
+      // out of the far end's wide mouth, into a chute that narrows to the
+      // usual width (a marble rocking at the bottom still finds the way out)
+      const b0 = tb._world(L + 0.12, 0, -R);
+      const et = new Turtle(b0[0], b0[1], b0[2], t.yaw, -tilt);
+      const wide = makeProfile('u', { w: 4.3, h: 1.5, rf: 0.7 });
+      const out = new Channel(B.straight(et, 5.5, -7 * DEG), wide, { kind: 'tumbler', color: this.curColor, profileB: makeProfile('u', { w: 2.8, h: 1.45, rf: 0.5 }), blend: (x) => smoothstep(Math.min(1, x * 1.4)) });
+      step.route.push(out);
+      this.channelSpheres(out, step.g1, step.spheres, {});
+      step.g1 += out.len;
+      step.turtle = et;
+      step.v1 = 4;
+      step.joint = 8;
       return step;
-    });
+    }, 6);
   }
 
   // ---- the red light: a wide pen with doors under a traffic light that

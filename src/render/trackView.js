@@ -248,7 +248,106 @@ export class TrackView {
       else if (p.type === 'posts') this.posts(p);
       else if (p.type === 'paddles') this.paddles(p);
       else if (p.type === 'pendulum') this.pendulum(p);
+      else if (p.type === 'tumbler') this.tumbler(p);
     }
+  }
+
+  // The tumbler (track/tumbler.js): a glass drum with brass hoops turning
+  // about its axis, coloured vanes inside, fixed glass end walls with a
+  // mouth at the bottom, standing on four legs.
+  tumbler(p) {
+    const U = new THREE.Vector3(...p.U), V = new THREE.Vector3(...p.V), T = new THREE.Vector3(...p.T);
+    const frame = new THREE.Group();
+    frame.position.set(...p.A);
+    frame.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(U, V, T));
+    this.group.add(frame);
+    const spin = new THREE.Group();
+    frame.add(spin);
+    const R = p.R, L = p.len;
+    // the glass drum
+    const shellGeo = new THREE.CylinderGeometry(R + 0.06, R + 0.06, L, 64, 1, true);
+    shellGeo.rotateX(Math.PI / 2);
+    shellGeo.translate(0, 0, L / 2);
+    const shell = new THREE.Mesh(shellGeo, this.mat('glass', 0));
+    shell.renderOrder = 2;
+    shell.layers.set(GLASS_LAYER);
+    spin.add(shell);
+    // hoops round it (they show the turning), and the vanes inside
+    const hoopM = this.mat('accent', 0);
+    for (const a of [0.12, L / 2, L - 0.12]) {
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(R + 0.12, 0.11, 10, 64), hoopM);
+      hoop.position.z = a;
+      hoop.castShadow = true;
+      spin.add(hoop);
+      // studs on the hoops, so the turning reads at a glance
+      for (let k = 0; k < 8; k++) {
+        const an = (k / 8) * Math.PI * 2;
+        const st = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), hoopM);
+        st.position.set(Math.cos(an) * (R + 0.22), Math.sin(an) * (R + 0.22), a);
+        spin.add(st);
+      }
+    }
+    const vaneM = this.mat('plastic', p.color);
+    for (let k = 0; k < p.vanes; k++) {
+      const ph = (k / p.vanes) * Math.PI * 2;
+      // a plate, then twisted along the drum (helical flights)
+      const VL = L - p.endGap;
+      const g = new THREE.BoxGeometry(p.vh, p.vt, VL - 0.05, 1, 1, 40);
+      g.translate(R - p.vh / 2, 0, VL / 2);
+      const pos = g.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const an = ph + p.tau * z;
+        const c = Math.cos(an), s2 = Math.sin(an);
+        pos.setXYZ(i, x * c - y * s2, x * s2 + y * c, z);
+      }
+      g.computeVertexNormals();
+      const vane = new THREE.Mesh(g, vaneM);
+      vane.castShadow = true;
+      vane.receiveShadow = true;
+      spin.add(vane);
+    }
+    // the fixed end walls: glass discs with a chute-sized mouth at the bottom
+    const Rw = R + 0.1;
+    const mw = p.mouthW, mh = -R + p.mouth;
+    const yc = -Math.sqrt(Math.max(0, Rw * Rw - mw * mw));
+    const sh = new THREE.Shape();
+    sh.moveTo(mw, yc);
+    sh.absarc(0, 0, Rw, Math.atan2(yc, mw), Math.PI * 2 + Math.atan2(yc, -mw), false);
+    sh.lineTo(-mw, mh);
+    sh.lineTo(mw, mh);
+    sh.lineTo(mw, yc);
+    const endGeo = new THREE.ShapeGeometry(sh, 48);
+    const cut = mh, half = mw;
+    const rimM = this.mat('support', 0);
+    for (const a of [0, L]) {
+      const wall = new THREE.Mesh(endGeo, this.mat('glass', 0));
+      wall.position.z = a;
+      wall.renderOrder = 2;
+      wall.layers.set(GLASS_LAYER);
+      frame.add(wall);
+      // a bar along the mouth's top edge
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, half * 2, 10), rimM);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(0, cut, a);
+      frame.add(bar);
+    }
+    // legs down to the ground, two at each end
+    const legM = this.mat('support', 0);
+    for (const a of [0.5, L - 0.5]) {
+      for (const sx of [-1, 1]) {
+        const top = p._world(a, sx * R * 0.72, -R * 0.72);
+        const foot = [top[0] + U.x * sx * 1.4, 0, top[2] + U.z * sx * 1.4];
+        const d = new THREE.Vector3(foot[0] - top[0], foot[1] - top[1], foot[2] - top[2]);
+        const len = d.length();
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, len, 10), legM);
+        leg.position.set((top[0] + foot[0]) / 2, (top[1] + foot[1]) / 2, (top[2] + foot[2]) / 2);
+        leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+        leg.castShadow = true;
+        this.group.add(leg);
+      }
+    }
+    this.animated.push({ update: () => (spin.rotation.z = p.theta) });
   }
 
   // The lap lift: a glass tube along its path, a lattice tower round the
