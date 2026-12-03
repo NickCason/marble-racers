@@ -52,6 +52,7 @@ export class Ball {
     this.sx = 0; this.sy = 0; this.sz = 0; // position before the last step
     this.oqx = 0; this.oqy = 0; this.oqz = 0; this.oqw = 1; // orientation before the last step
     this.trackN = 0; // normal impulse from the track this step
+    this.gnx = 0; this.gny = 1; this.gnz = 0; // the track under it (most upward contact normal, this step)
   }
 
   setPos(x, y, z) {
@@ -215,6 +216,7 @@ export class World {
       b.lastHit = 0;
       b.lastHitKind = 0;
       if (!b.active || b.frozen) continue;
+      b.gny = -2;
       b.vy -= g * dt;
       // quadratic air drag ~ area/mass: (r^2 / m) relative to standard
       const sp = Math.hypot(b.vx, b.vy, b.vz);
@@ -257,6 +259,7 @@ export class World {
         inv += b.invM;
       }
       c.massN = 1 / inv;
+      if (!b && c.ny > a.gny) { a.gnx = c.nx; a.gny = c.ny; a.gnz = c.nz; }
       const vn = rvx * c.nx + rvy * c.ny + rvz * c.nz;
       const bounceMin = 0.9; // below this approach speed: no bounce (resting)
       c.target = vn < -bounceMin ? -c.e * vn : 0;

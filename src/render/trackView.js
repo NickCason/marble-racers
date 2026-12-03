@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { channelGeometry, chains, thickOutline } from './trackMesh.js';
 import { trackGlassMaterial, GLASS_LAYER } from './glassPass.js';
 import { TRACK_THEMES } from './themes.js';
+import { injectCaustics } from './caustics.js';
 
 // Cutaway: track surfaces between the camera and the marbles being watched
 // fade out (screen-door dither), so the pack is never hidden behind a wall.
@@ -42,8 +43,10 @@ export function withCutaway(mat) {
           }
         }`,
       );
+    // glass marbles throw their caustics on the track
+    injectCaustics(sh);
   };
-  mat.customProgramCacheKey = () => 'cutaway';
+  mat.customProgramCacheKey = () => 'cutaway+caustics';
   return mat;
 }
 

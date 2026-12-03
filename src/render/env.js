@@ -9,8 +9,10 @@ export const SKIES = {
     ground: 0x6fae4a,
     groundFar: 0x9cc77a,
     sun: 0xfff3dc,
-    sunDir: [0.45, 0.78, 0.35],
-    sunI: 2.6,
+    // ~40 degrees up: long enough shadows that a glass marble's caustic
+    // lands beside it, not hidden underneath
+    sunDir: [0.45, 0.48, 0.35],
+    sunI: 2.85,
     hemiSky: 0xcfe8ff,
     hemiGround: 0x5a7a3a,
     hemiI: 1.1,
@@ -37,8 +39,8 @@ export const SKIES = {
     ground: 0x141c30,
     groundFar: 0x1d2a48,
     sun: 0xaecbff,
-    sunDir: [0.3, 0.8, -0.4],
-    sunI: 0.9,
+    sunDir: [0.3, 0.5, -0.4],
+    sunI: 1.0,
     hemiSky: 0x4a5a9a,
     hemiGround: 0x101420,
     hemiI: 0.7,
@@ -49,7 +51,7 @@ export const SKIES = {
   // marbles see in reflections (the sea, snowy hills, mesas...)
   beach: {
     zenith: 0x1d8ff0, horizon: 0xc9f1ff, ground: 0xf1d79e, groundFar: 0x4fc3e3,
-    sun: 0xfff6e0, sunDir: [0.5, 0.75, 0.3], sunI: 2.8,
+    sun: 0xfff6e0, sunDir: [0.5, 0.525, 0.3], sunI: 3.0,
     hemiSky: 0xd6f2ff, hemiGround: 0xe8d2a0, hemiI: 1.15, fog: 0xd8f4ff, clouds: 0.6, hills: 0x2aa7d8,
   },
   snow: {
@@ -64,7 +66,7 @@ export const SKIES = {
   },
   candy: {
     zenith: 0xa98bff, horizon: 0xffd6ee, ground: 0xffb8d9, groundFar: 0xffd0e6,
-    sun: 0xfff0f6, sunDir: [0.45, 0.78, 0.35], sunI: 2.5,
+    sun: 0xfff0f6, sunDir: [0.45, 0.5, 0.35], sunI: 2.7,
     hemiSky: 0xffe0f2, hemiGround: 0xd986b0, hemiI: 1.2, fog: 0xffdcef, clouds: 1, hills: 0xff8fc4,
   },
   desert: {

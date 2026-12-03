@@ -14,6 +14,7 @@ import { Revolution } from '../track/pieces.js';
 import { ballProps } from '../marbles/physics.js';
 import { PALETTE } from '../render/trackView.js';
 import { GlassPass } from '../render/glassPass.js';
+import { withCaustics, updateCaustics } from '../render/caustics.js';
 
 function feltTexture() {
   const c = document.createElement('canvas');
@@ -80,7 +81,7 @@ export class Studio {
     GlassPass.prepSun(this.env.sun);
     this.env.ground.visible = false;
     this.scene.fog = new THREE.Fog(0xcfe6ff, 60, 160);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 96), new THREE.MeshStandardMaterial({ map: feltTexture(), roughness: 0.95 }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 96), withCaustics(new THREE.MeshStandardMaterial({ map: feltTexture(), roughness: 0.95 })));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     floor.scale.setScalar(1);
@@ -132,7 +133,7 @@ export class Studio {
   }
 
   _pedestal(x, z, h, color, scale = 1) {
-    const m = new THREE.Mesh(this.pedGeo, new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, clearcoat: 0.7 }));
+    const m = new THREE.Mesh(this.pedGeo, withCaustics(new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, clearcoat: 0.7 })));
     m.scale.set(scale, h, scale);
     m.position.set(x, 0, z);
     m.castShadow = true;
@@ -189,6 +190,8 @@ export class Studio {
       v.setRadius(0.5);
       v.object.position.set(x, 0.62 + 0.48, 0);
       v.baseY = v.object.position.y;
+      v.floorY = 0.62 * 0.97;
+      v.floorR = 0.5 * 0.95;
       this.group.add(v.object);
       this.views.push(v);
     });
@@ -231,6 +234,8 @@ export class Studio {
     v.setRadius(0.75);
     v.object.position.set(0, 0.7 + 0.72, 0);
     v.baseY = v.object.position.y;
+    v.floorY = 0.7 * 0.97;
+    v.floorR = 0.5 * 1.1;
     this.group.add(v.object);
     this.views.push(v);
     this.selected = 0;
@@ -292,6 +297,8 @@ export class Studio {
       v.setRadius(0.62);
       v.object.position.set(s.x, s.h + 0.6 + 3 + i * 1.2, 0);
       v.baseY = s.h + 0.6;
+      v.floorY = s.h * 0.97;
+      v.floorR = 0.5 * 1.25;
       v.fall = 0;
       this.group.add(v.object);
       this.views.push(v);
@@ -449,12 +456,40 @@ export class Studio {
       }
     }
     for (const v of this.views) v.tick(t, 4);
+    this._caustics();
     // camera ease
     const k = 1 - Math.exp(-dt * 4);
     this.camPos.lerp(this.camWantPos, k);
     this.camLook.lerp(this.camWantLook, k);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+  }
+
+  // glass marbles gather the light onto the felt and pedestals (caustics.js)
+  _caustics() {
+    const L = this.env.sunDir;
+    const items = this._lens || (this._lens = []);
+    items.length = 0;
+    for (const v of this.views) {
+      const o = v.optics;
+      if (!o || (!o.lens && !o.glow)) continue;
+      const it = v.lensItem || (v.lensItem = { x: 0, y: 0, z: 0, r: 0, quat: null, optics: null, light: 1, beam: 0 });
+      const p = v.object.position;
+      it.x = p.x; it.y = p.y; it.z = p.z;
+      it.r = v.r;
+      it.quat = v.mesh.quaternion;
+      it.optics = o;
+      it.light = 1;
+      // the light lands on the pedestal top if it is wide enough there,
+      // otherwise it carries on down to the felt
+      const ly = Math.max(0.2, L.y);
+      let fy = v.floorY ?? 0;
+      const reach = ((p.y - fy) / ly) * Math.hypot(L.x, L.z);
+      if (reach > (v.floorR ?? 0) - v.r * 0.15) fy = 0;
+      it.beam = Math.max(1.05, (p.y - fy) / ly / v.r + 0.5);
+      items.push(it);
+    }
+    updateCaustics(items, this.env, this.camera);
   }
 
   render(r) {

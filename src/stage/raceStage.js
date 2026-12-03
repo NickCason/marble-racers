@@ -10,6 +10,7 @@ import { LENGTHS } from '../track/generator.js';
 import { World } from '../physics/world.js';
 import { generateTrack } from '../track/generator.js';
 import { TrackView, CUT } from '../render/trackView.js';
+import { updateCaustics, clearCaustics, withCaustics } from '../render/caustics.js';
 import { GlassPass } from '../render/glassPass.js';
 import { MarbleView } from '../render/marbleView.js';
 import { Race } from '../race/race.js';
@@ -64,6 +65,7 @@ export class RaceStage {
     const drawRng = new RNG('draw:' + cfg.seed + ':' + Date.now());
     drawRng.shuffle(order);
     this.race = new Race(this.world, this.track, cfg.defs, { gridOrder: order, onEvent: (e) => this.onEvent(e), laps: this.laps });
+    clearCaustics();
     this.views = this.race.racers.map((r) => {
       const v = new MarbleView(r.def, this.env);
       v.setRadius(r.ball.r);
@@ -193,8 +195,9 @@ export class RaceStage {
 
   _cart(r) {
     const col = new THREE.Color(r.def.colors?.[0] || '#ffd23f');
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r.ball.r * 1.05, r.ball.r * 0.85, 0.16, 20), new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.2 }));
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r.ball.r * 1.05, r.ball.r * 0.85, 0.16, 20), withCaustics(new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.2 })));
     m.castShadow = true;
+    m.receiveShadow = true;
     this.scene.add(m);
     return m;
   }
@@ -390,6 +393,7 @@ export class RaceStage {
       }
     }
     this._shadows();
+    this._caustics();
     this.trackView.update(this.world.t);
     this.scenery.update(dt, this.camera);
     // camera + sun shadow box
@@ -466,6 +470,77 @@ export class RaceStage {
       const w = v.lightWant ?? 1;
       v.light += (w - v.light) * 0.2;
     }
+  }
+
+  // glass marbles gather sunlight onto the track, glowing ones light it up
+  // (caustics.js). The light runs to the surface under the marble: the one
+  // it rests on, the lift cart, or (in the air) whatever a probe down the
+  // light's path meets first. Never through onto track further below.
+  _caustics() {
+    const L = this.env.sunDir;
+    const t = this.world.t;
+    const items = this._lens || (this._lens = []);
+    items.length = 0;
+    let probes = 2;
+    for (const v of this.views) {
+      const o = v.optics;
+      if (!o || (!o.lens && !o.glow)) continue;
+      const r = v.racer;
+      const b = r.ball;
+      const it = v.lensItem || (v.lensItem = { x: 0, y: 0, z: 0, r: 0, quat: null, optics: null, light: 1, beam: 0 });
+      const p = v.object.position;
+      it.x = p.x; it.y = p.y; it.z = p.z;
+      it.r = v.r;
+      it.quat = v.mesh.quaternion;
+      it.optics = o;
+      // in the shade of track above: no sun reaches the marble
+      it.light = Math.min(1, Math.max(0, (v.light - 0.2) / 0.75));
+      let beam = 0;
+      if (o.lens && !r.rescue) {
+        if (b.gny > -1.5) {
+          v.gnx = b.gnx; v.gny = b.gny; v.gnz = b.gnz;
+          v.gnT = t;
+        }
+        if (r.ride) beam = (b.r + 0.07) / Math.max(0.25, L.y) / b.r + 0.45;
+        else if (v.gnT !== undefined && t - v.gnT < 0.12) {
+          // resting on (or just off) the track: the light meets that surface
+          const dn = L.x * v.gnx + L.y * v.gny + L.z * v.gnz;
+          beam = dn > 0.15 ? 1 / dn + 0.45 : 0;
+        } else {
+          // in the air: a couple of probes a frame, each marble every few frames
+          v.beamT = (v.beamT || 0) - 1;
+          if (probes > 0 && v.beamT <= 0) {
+            probes--;
+            v.beamT = 3;
+            v.beamProbe = this._beamProbe(b, L);
+          }
+          beam = v.beamProbe || 0;
+        }
+      }
+      it.beam = beam;
+      items.push(it);
+    }
+    updateCaustics(items, this.env, this.camera);
+  }
+
+  // how far (in marble radii) the light through a marble runs before it
+  // meets a surface; 0 if nothing within reach
+  _beamProbe(b, L) {
+    const R = b.r;
+    _bprobe.r = Math.max(0.07, R * 0.22);
+    for (let d = R * 1.05; d < R * 8; d += _bprobe.r * 1.5) {
+      _bprobe.px = b.px - L.x * d;
+      _bprobe.py = b.py - L.y * d;
+      _bprobe.pz = b.pz - L.z * d;
+      _hit.n = 0;
+      for (const q of this.world.piecesNear(_bprobe.px, _bprobe.py, _bprobe.pz)) {
+        if (q.type === 'gap') continue;
+        q.collide(_bprobe, _hitWorld);
+        if (_hit.n) break;
+      }
+      if (_hit.n) return (d + _bprobe.r * 2) / R + 0.3;
+    }
+    return 0;
   }
 
   // the rolling beds: each marble near the camera rolls on plastic, glass or
@@ -573,6 +648,7 @@ export class RaceStage {
   dispose() {
     this.disposed = true;
     CUT.uCutOn.value = 0;
+    clearCaustics();
     this.glass.dispose();
     this.scenery.dispose();
     this.director.dispose();
@@ -595,6 +671,7 @@ const BRIGHT = { steel: 1.3, crystal: 1.15, glass: 1.05, stone: 0.9, brick: 0.95
 const _w = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _probe = { px: 0, py: 0, pz: 0, r: 0.18, id: -55 };
+const _bprobe = { px: 0, py: 0, pz: 0, r: 0.1, id: -56 };
 const _hit = { n: 0 };
 const _hitWorld = { contact() { _hit.n++; } };
 

@@ -9,6 +9,7 @@ import { marbleVert, marbleFrag } from './marbleShader.js';
 import { shaderParams, upgradeDef } from '../marbles/catalog.js';
 import { SIZES } from '../marbles/physics.js';
 import { GLASS_U, GLASS_LAYER } from './glassPass.js';
+import { opticsOf } from './caustics.js';
 
 let _sphere = null;
 function sphereGeo() {
@@ -245,6 +246,8 @@ export class MarbleView {
 
   _build() {
     const def = this.def;
+    // how it bends and gives off light (caustics.js)
+    this.optics = opticsOf(def);
     if (this.mesh) {
       this.object.remove(this.mesh);
       if (this.voxel) this.mat?.dispose();
@@ -274,6 +277,7 @@ export class MarbleView {
     this.def = def;
     if (rebuild) this._build();
     else {
+      this.optics = opticsOf(def);
       // a new kind / pattern / interior is another program: switch to a
       // fresh material so the old one (and its program) can be kept
       const want = variantOf(shaderParams(def));
