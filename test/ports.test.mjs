@@ -50,3 +50,23 @@ test('honeycomb tracks are hexagons all through', () => {
     for (const p of t.route) if (p.type === 'channel') assert.ok(['hex', 'hextube'].includes(p.profile.kind), `${name}: a ${p.profile.kind} channel`);
   }
 });
+
+test('every piece says its native kind and its ports', () => {
+  for (const { name, t } of tracks) {
+    for (const p of t.route) {
+      assert.equal(typeof p.ports, 'function', `${name}: a ${p.type} has no ports()`);
+      const q = p.ports();
+      assert.ok(q.in && q.out && q.in.kind && q.out.kind, `${name}: a ${p.type}'s ports are incomplete`);
+    }
+  }
+});
+
+test('every link melds: no edge meets a mismatched edge', () => {
+  const bad = [];
+  for (const { name, t } of tracks) {
+    for (const L of linksOf(t)) {
+      if (!L.meld.ok) bad.push(`${name} link ${L.i} (${L.a.type} ${L.out.kind} -> ${L.b.type} ${L.in.kind}): ${L.meld.why}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});

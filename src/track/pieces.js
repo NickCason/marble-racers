@@ -103,6 +103,15 @@ export class Revolution {
     }
   }
 
+  // where it meets its neighbours (track/ports.js): marbles come in over
+  // its rim (nothing to line up); they leave down the pipe under its hole
+  // (a bowl: back over the rim)
+  ports() {
+    const rim = { kind: 'rim', w: 2 * this.R, p: [this.cx, this.cy + this.top, this.cz], t: [0, -1, 0] };
+    if (!this.hole) return { in: rim, out: rim };
+    return { in: rim, out: { kind: 'pipe', w: 2 * this.hole, p: [this.cx, this.cy - this.pipe, this.cz], t: [0, -1, 0] } };
+  }
+
   progress(b) {
     const dx = b.px - this.cx, dz = b.pz - this.cz;
     const rho = Math.hypot(dx, dz);
@@ -531,6 +540,15 @@ export class Plinko {
         world.contact(b, D[0] * ud + L[0] * ul, D[1] * ud + L[1] * ul, D[2] * ud + L[2] * ul, reach - q, 0, 0, 0, 1);
       }
     }
+  }
+
+  // a chute-sized gap in its top wall; a chute-sized gap where its
+  // collector walls meet at the bottom
+  ports() {
+    return {
+      in: { kind: 'mouth', w: 2 * this.topWalls[0][3] * -1, p: this._world(0, 0, 0), t: this.D.slice() },
+      out: { kind: 'mouth', w: this.exitW, p: this._world(this.len, 0, 0), t: this.D.slice() },
+    };
   }
 
   progress(b) {

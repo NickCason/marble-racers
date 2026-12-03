@@ -465,18 +465,22 @@ export class TrackView {
     }
     // the fixed end walls: glass discs with a chute-sized mouth at the bottom
     const Rw = R + 0.1;
-    const mw = p.mouthW, mh = -R + p.mouth;
-    const yc = -Math.sqrt(Math.max(0, Rw * Rw - mw * mw));
-    const sh = new THREE.Shape();
-    sh.moveTo(mw, yc);
-    sh.absarc(0, 0, Rw, Math.atan2(yc, mw), Math.PI * 2 + Math.atan2(yc, -mw), false);
-    sh.lineTo(-mw, mh);
-    sh.lineTo(mw, mh);
-    sh.lineTo(mw, yc);
-    const endGeo = new THREE.ShapeGeometry(sh, 48);
-    const cut = mh, half = mw;
+    const mh = -R + p.mouth;
+    const endGeoFor = (mw) => {
+      const yc = -Math.sqrt(Math.max(0, Rw * Rw - mw * mw));
+      const sh = new THREE.Shape();
+      sh.moveTo(mw, yc);
+      sh.absarc(0, 0, Rw, Math.atan2(yc, mw), Math.PI * 2 + Math.atan2(yc, -mw), false);
+      sh.lineTo(-mw, mh);
+      sh.lineTo(mw, mh);
+      sh.lineTo(mw, yc);
+      return new THREE.ShapeGeometry(sh, 48);
+    };
+    const cut = mh;
     const rimM = this.mat('support', 0);
     for (const a of [0, L]) {
+      const half = a === 0 ? p.mouthIn : p.mouthOut;
+      const endGeo = endGeoFor(half);
       const wall = new THREE.Mesh(endGeo, this.mat('glass', 0));
       wall.position.z = a;
       wall.renderOrder = 2;

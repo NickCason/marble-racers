@@ -78,7 +78,9 @@ export function makeProfile(kind, p) {
       break;
     }
     case 'u': {
-      const rf = Math.min(p.rf ?? 0.45, w * 0.3, h * 0.9);
+      // (roundOK: as round as a half-tube, where a channel takes over from
+      // a tube - track/ports.js meldFrom)
+      const rf = Math.min(p.rf ?? 0.45, p.roundOK ? w * 0.5 - 0.02 : w * 0.3, h * 0.9);
       const x = w / 2;
       prims.push(seg(-x, h, -x, rf)); // left wall (top to bottom)
       prims.push(arc(-x + rf, rf, rf, Math.PI, Math.PI * 1.5)); // left corner

@@ -111,14 +111,16 @@ export function channelGeometry(ch) {
   for (let i = 1; i < P.n - 1; i++) {
     const dot = P.tx[i] * P.tx[idx[idx.length - 1]] + P.ty[i] * P.ty[idx[idx.length - 1]] + P.tz[i] * P.tz[idx[idx.length - 1]];
     const nd = P.nx[i] * P.nx[idx[idx.length - 1]] + P.ny[i] * P.ny[idx[idx.length - 1]] + P.nz[i] * P.nz[idx[idx.length - 1]];
-    if (dot < 0.9995 || nd < 0.9995 || i - idx[idx.length - 1] >= 4 || ch.profileB) idx.push(i);
+    if (dot < 0.9995 || nd < 0.9995 || i - idx[idx.length - 1] >= 4 || ch.profileB || (ch.meld && P.s[i] < ch.meldLen + 0.3)) idx.push(i);
   }
   idx.push(P.n - 1);
 
   // outlines per sample (same topology along the piece)
   const outlinesAt = (i) => {
     let prof = ch.profile;
-    if (ch.profileB) prof = lerpProfile(ch.profile, ch.profileB, ch.blend(P.s[i] / P.len));
+    // (the same shape the physics uses, melds and all)
+    if (ch.profileAt) prof = ch.profileAt(P.s[i] / P.len);
+    else if (ch.profileB) prof = lerpProfile(ch.profile, ch.profileB, ch.blend(P.s[i] / P.len));
     return chains(prof).flatMap((c) => thickOutline(c, t));
   };
   const first = outlinesAt(idx[0]);

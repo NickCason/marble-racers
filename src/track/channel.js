@@ -19,6 +19,10 @@ export class Channel {
   //   spin      - tube spin rate about T (rad/s) for tumblers
   //   material  - audio/visual tag: 'plastic' | 'metal' | 'glass' | 'wood'
   //   kind      - descriptive (for the generator/renderer)
+  //   meld      - the shape it starts as (what the piece before it ends
+  //               as: same kind as its own), blending into its own over
+  //   meldLen     units (track/ports.js meldFrom), so no edge meets a
+  //               mismatched edge
   constructor(frames, profile, opts = {}) {
     this.type = 'channel';
     this.kind = opts.kind || 'run';
@@ -41,23 +45,55 @@ export class Channel {
     this.feature = opts.feature || null; // label for the broadcast ("THE LOOP")
     this.needsSpeed = !!opts.needsSpeed; // rescue never drops a marble here
     this.tag = this.material === 'metal' ? 3 : this.material === 'glass' ? 4 : this.material === 'wood' ? 5 : 1;
-    // cache of blended profiles (quantised along s)
-    this._profCache = this.profileB ? new Array(33).fill(null) : null;
+    this.meld = opts.meld || null;
+    this.meldLen = opts.meldLen || 3;
+    // cache of blended profiles (quantised along s: finely, so a short meld
+    // on a long piece doesn't step)
+    this._profN = Math.min(256, Math.max(32, Math.ceil(this.len / 0.2)));
+    this._profCache = this.profileB || this.meld ? new Array(this._profN + 1).fill(null) : null;
     this.aabb = this._bounds();
+  }
+
+  // where it meets its neighbours (track/ports.js): its outline at each end
+  ports() {
+    const end = (u) => {
+      const prof = this.profileAt(u);
+      const f = this.frameAtS(u * this.len);
+      return { kind: prof.kind, w: prof.w, h: prof.h, closed: !!prof.closed, prof, p: [f.px, f.py, f.pz], t: [f.tx, f.ty, f.tz] };
+    };
+    return { in: end(0), out: end(1) };
+  }
+
+  // the largest outline it has anywhere (for its bounds and the room it takes)
+  maxExtent() {
+    let w = this.profile.w, h = this.profile.h;
+    for (const q of [this.profileB, this.meld]) if (q) { w = Math.max(w, q.w); h = Math.max(h, q.h); }
+    return { w, h };
   }
 
   _bounds() {
     const P = this.path;
     const prof = this.profile;
-    const ext = Math.max(prof.w / 2, prof.h, this.profileB ? Math.max(this.profileB.w / 2, this.profileB.h) : 0) + prof.t + 0.2;
+    const mx = this.maxExtent ? this.maxExtent() : prof;
+    const ext = Math.max(mx.w / 2, mx.h) + prof.t + 0.2;
     return [P.min[0] - ext, P.min[1] - ext, P.min[2] - ext, P.max[0] + ext, P.max[1] + ext, P.max[2] + ext];
   }
 
   profileAt(s01) {
-    if (!this.profileB) return this.profile;
-    const q = Math.max(0, Math.min(32, Math.round(s01 * 32)));
+    if (!this.profileB && !this.meld) return this.profile;
+    const N = this._profN;
+    const q = Math.max(0, Math.min(N, Math.round(s01 * N)));
     let p = this._profCache[q];
-    if (!p) p = this._profCache[q] = lerpProfile(this.profile, this.profileB, this.blend(q / 32));
+    if (!p) {
+      const x = q / N;
+      let base = this.profileB ? lerpProfile(this.profile, this.profileB, this.blend(x)) : this.profile;
+      if (this.meld) {
+        const u = Math.min(1, (x * this.len) / this.meldLen);
+        const f = u * u * (3 - 2 * u);
+        if (f < 1) base = lerpProfile(this.meld, base, f);
+      }
+      p = this._profCache[q] = base;
+    }
     return p;
   }
 

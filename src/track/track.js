@@ -25,6 +25,11 @@ export class Gap {
     // (a drop into a silo or tank: barely; other track may pass overhead)
     this.above = opts.above ?? 8;
   }
+  // through the air: no edges to meet
+  ports() {
+    return { in: { kind: 'air', w: 0, p: this.a, t: null }, out: { kind: 'air', w: 0, p: this.b, t: null } };
+  }
+
   collide() {}
   progress(b) {
     const dx = b.px - this.a[0], dz = b.pz - this.a[2];

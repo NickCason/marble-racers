@@ -247,6 +247,14 @@ export class Board {
     if (this.events.length > 16) this.events.shift();
   }
 
+  // a chute-sized gap in its top wall; a chute-sized gap at the bottom
+  ports() {
+    return {
+      in: { kind: 'mouth', w: 2 * this.topWalls[0][3] * -1, p: this._world(0, 0, 0), t: this.D.slice() },
+      out: { kind: 'mouth', w: this.exitW, p: this._world(this.len, 0, 0), t: this.D.slice() },
+    };
+  }
+
   progress(b) {
     const [d, l, n] = this._local(b);
     if (d < -1.5 || d > this.len + 0.1 || Math.abs(l) > this.W / 2 + 0.5 || n < -3.4 || n > this.cover + 3) return -1;

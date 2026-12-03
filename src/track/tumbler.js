@@ -37,7 +37,10 @@ export class Tumbler {
     // corner of a flight and the end wall)
     this.endGap = opts.endGap ?? 1.4;
     this.mouth = opts.mouth ?? 1.75; // height
-    this.mouthW = opts.mouthW ?? 1.15; // half width
+    // half widths: each as wide as the chute on that side, so the chute's
+    // walls meet the notch's edges (track/ports.js)
+    this.mouthIn = opts.mouthIn ?? 1.48;
+    this.mouthOut = opts.mouthOut ?? 2.15;
     this.material = 'glass';
     this.color = opts.color ?? 2;
     this.feature = opts.feature || 'THE TUMBLER';
@@ -136,10 +139,11 @@ export class Tumbler {
       }
     }
     // the fixed end walls, with a chute-sized mouth at the bottom
-    if (rho < R + 0.3 && !(y < -R + this.mouth && Math.abs(x) < this.mouthW)) {
-      if (a < r && a > -0.6) world.contact(b, this.T[0], this.T[1], this.T[2], r - a, 0, 0, 0, 4);
+    if (rho < R + 0.3 && y > -R - 0.4) {
+      const low = y < -R + this.mouth;
+      if (a < r && a > -0.6 && !(low && Math.abs(x) < this.mouthIn)) world.contact(b, this.T[0], this.T[1], this.T[2], r - a, 0, 0, 0, 4);
       const L = this.len;
-      if (a > L - r && a < L + 0.6) world.contact(b, -this.T[0], -this.T[1], -this.T[2], a + r - L, 0, 0, 0, 4);
+      if (a > L - r && a < L + 0.6 && !(low && Math.abs(x) < this.mouthOut)) world.contact(b, -this.T[0], -this.T[1], -this.T[2], a + r - L, 0, 0, 0, 4);
     }
   }
 
@@ -147,6 +151,17 @@ export class Tumbler {
     const [a, x, y] = this._local(b);
     if (a < -1 || a > this.len + 0.6 || Math.hypot(x, y) > this.R + 0.6) return -1;
     return Math.max(0, Math.min(this.len, a));
+  }
+
+  // where it meets its neighbours (track/ports.js): a chute-sized notch in
+  // each end wall, at the bottom
+  ports() {
+    const R = this.R;
+    const at = (a) => ({ p: this._world(a, 0, -R), t: this.T.slice() });
+    return {
+      in: { kind: 'mouth', w: 2 * this.mouthIn, h: this.mouth, ...at(0) },
+      out: { kind: 'mouth', w: 2 * this.mouthOut, h: this.mouth, ...at(this.len) },
+    };
   }
 
   // cameras and the minimap: along the bottom of the drum

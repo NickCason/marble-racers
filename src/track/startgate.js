@@ -107,6 +107,11 @@ export class StartPlate {
     }
   }
 
+  // the grid's own start; marbles leave over its front edge into the funnel
+  ports() {
+    return { in: { kind: 'start', w: 0 }, out: { kind: 'edge', w: this.width, p: this.O.slice(), t: [-this.V[0], 0, -this.V[2]] } };
+  }
+
   collide(b, world) {
     const O = this.O, U = this.U, V = this.V;
     const rx = b.px - O[0], ry = b.py - O[1], rz = b.pz - O[2];

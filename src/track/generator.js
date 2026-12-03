@@ -24,6 +24,7 @@ import { Board, TunnelTube } from './board.js';
 import { StartPlate, StartFunnel } from './startgate.js';
 import { Tumbler } from './tumbler.js';
 import { setProfileStyle } from '../physics/profile.js';
+import { meldFrom, meldLength } from './ports.js';
 import { defaultScene } from '../scenes.js';
 
 const DEG = Math.PI / 180;
@@ -139,7 +140,7 @@ class Generator {
   // ---- sampling pieces into occupancy spheres
   channelSpheres(ch, g0, out, opts = {}) {
     const P = ch.path;
-    const prof = ch.profile;
+    const prof = ch.maxExtent ? { ...ch.maxExtent(), t: ch.profile.t } : ch.profile;
     const rad = opts.r ?? Math.max(prof.w / 2 + prof.t, prof.h * 0.6) + (opts.clear ?? 0.45);
     const air = opts.air ?? true;
     let lastS = -1;
@@ -248,13 +249,15 @@ class Generator {
   // Add a channel to a step.
   addChannel(step, frames, prof, opts = {}) {
     const prev = step.route.length ? step.route[step.route.length - 1] : this.lastPiece();
-    if (prev && prev.type === 'channel' && prev.profile.closed && (prof.kind === 'u' || prof.kind === 'half' || prof.kind === 'hex') && !opts.profileB) {
-      // marbles ride high round a tube's walls; give them tall walls to come
-      // down into over the first few units
-      const len = Math.hypot(frames[frames.length - 1].p[0] - frames[0].p[0], frames[frames.length - 1].p[1] - frames[0].p[1], frames[frames.length - 1].p[2] - frames[0].p[2]) || 1;
-      const k = Math.min(1, 4 / Math.max(4, len));
-      opts = { ...opts, profileB: prof, blend: (x) => smoothstep(x / k) };
-      prof = makeProfile(prof.kind, { ...prof.params, h: 2.1 });
+    // meld: start as the piece before ends (track/ports.js) - out of a tube,
+    // tall round walls to come down into; into a tube, a bell mouth
+    if (prev && prev.type === 'channel' && !opts.meld) {
+      const own = opts.profileB ? prof : prof;
+      const m = meldFrom(prev.profileAt ? prev.profileAt(1) : prev.profile, own);
+      if (m) {
+        const len = Math.hypot(frames[frames.length - 1].p[0] - frames[0].p[0], frames[frames.length - 1].p[1] - frames[0].p[1], frames[frames.length - 1].p[2] - frames[0].p[2]) || 1;
+        opts = { ...opts, meld: m, meldLen: meldLength(len) };
+      }
     }
     const ch = new Channel(frames, prof, { color: opts.color ?? this.curColor, ...opts });
     ch.vEst = step.v1;
@@ -459,11 +462,13 @@ class Generator {
     const sphi = Math.sin(phi);
     // the hinge's distance from the centre: both ends of the front edge
     // inside the rim (the inner one well clear of the hole)
-    const dmax = (Rr) => -half * sphi + Math.sqrt(Math.max(0, half * half * sphi * sphi - half * half + (Rr - 0.55) ** 2));
+    // (the outer corner well inside: marbles that run along the front edge
+    // drop off there, and must land in the funnel)
+    const dmax = (Rr) => -half * sphi + Math.sqrt(Math.max(0, half * half * sphi * sphi - half * half + (Rr - 1.3) ** 2));
     let R = Math.max(6.2, half * 1.45);
     while (dmax(R) < 1.7) R += 0.25;
     const dd = Math.max(1.7, dmax(R) * 0.9);
-    const depth = 3.0, rimH = 1.0, hole = 1.25;
+    const depth = 3.0, rimH = 1.5, hole = 1.25;
     const yPlate = t.y;
     const rimTop = yPlate - 0.32; // the plate passes just over the funnel's wall
     const cy = rimTop - rimH - depth;
@@ -502,7 +507,8 @@ class Generator {
     const tubeW = 2.6;
     const ehx = Math.sin(yaw), ehz = Math.cos(yaw);
     const et = new Turtle(cx - ehx * (tubeW / 2 + 0.07), cy - 1.0, cz - ehz * (tubeW / 2 + 0.07), yaw, -89.5 * DEG);
-    const elbow = new Channel(B.straight(et, 11, -7 * DEG), makeProfile('tube', { w: tubeW }), { kind: 'start', material: 'glass', color: this.curColor });
+    // (long enough to get clear of the funnel, however big it had to be)
+    const elbow = new Channel(B.straight(et, Math.max(11, R + 4.6), -7 * DEG), makeProfile('tube', { w: tubeW }), { kind: 'start', material: 'glass', color: this.curColor });
     step.route.push(elbow);
     this.channelSpheres(elbow, step.g1, step.spheres, { air: false });
     step.g1 += elbow.len;
@@ -707,7 +713,7 @@ class Generator {
       const step = this.begin('tumbler');
       const t = step.turtle;
       const rng = this.rng;
-      this.addChannel(step, B.straight(t, 3, -4 * DEG), this.profileFor('std'), { kind: 'tumbler' });
+      const lead = this.addChannel(step, B.straight(t, 3, -4 * DEG), this.profileFor('std'), { kind: 'tumbler' });
       const e = t.frame();
       const R = rng.float(2.4, 2.8);
       const L = rng.float(8, 10.5);
@@ -717,7 +723,7 @@ class Generator {
       const V = [hx * Math.sin(tilt), Math.cos(tilt), hz * Math.sin(tilt)];
       // the axis sits R above the chute's floor, just past its end
       const A = [e.p[0] + V[0] * R + T[0] * 0.15, e.p[1] + V[1] * R + T[1] * 0.15, e.p[2] + V[2] * R + T[2] * 0.15];
-      const tb = new Tumbler(A, T, V, { R, L, vanes: 4, vh: 0.82, w: rng.sign() * rng.float(1.25, 1.6), mouthW: 1.95, color: this.nextColor() });
+      const tb = new Tumbler(A, T, V, { R, L, vanes: 4, vh: 0.82, w: rng.sign() * rng.float(1.25, 1.6), mouthIn: lead.profile.w / 2 + 0.08, mouthOut: 4.3 / 2, color: this.nextColor() });
       step.route.push(tb);
       step.g1 += tb.len;
       for (let a = 0; a <= L + 0.01; a += 1.2) {
