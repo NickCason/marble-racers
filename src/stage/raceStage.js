@@ -645,7 +645,7 @@ export class RaceStage {
     let probes = 2;
     for (const v of this.views) {
       const o = v.optics;
-      if (!o || (!o.lens && !o.glow)) continue;
+      if (!o || (!o.lens && !o.glow && !o.disco)) continue;
       const r = v.racer;
       const b = r.ball;
       const it = v.lensItem || (v.lensItem = { x: 0, y: 0, z: 0, r: 0, quat: null, optics: null, light: 1, beam: 0 });

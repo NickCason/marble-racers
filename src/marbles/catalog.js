@@ -1,5 +1,5 @@
 // Marble designs. A design is plain data (saved, shared, re-made): a type
-// (glass / opaque / bricks), a palette of up to six colours, an optional
+// (glass / opaque / bricks / odd), a palette of up to six colours, an optional
 // gradient (with its own stops, kind and centre), a pattern or a glass
 // interior, a finish, and what it's made of physically. "Skins" are starting
 // points: every skin can be recoloured, re-patterned and re-finished.
@@ -37,16 +37,30 @@ export const INTERIOR_MENU = [
 export const GRADIENT_KINDS = [['off', 'None'], ['linear', 'Fade'], ['radial', 'Glow spot'], ['spiral', 'Spiral'], ['rainbow', 'Rainbow']];
 export const GRAD_ID = { off: 0, linear: 1, radial: 2, spiral: 3, rainbow: 4 };
 
+// Odd marbles (render/oddMarbles.js): their own shapes, each racing its own
+// way. def.odd = { kind, ...its knobs }
+export const ODD_KINDS = [['disco', 'Disco ball'], ['jelly', 'Jelly'], ['spiky', 'Spiky'], ['hamster', 'Hamster ball'], ['bands', 'Band ball'], ['dice', 'Dice']];
+export const ODD_DEFAULTS = {
+  disco: { style: 'silver', tiles: 14 },
+  jelly: { wobble: 1, clear: 0.62, bubbles: true },
+  spiky: { style: 'spikes', n: 42, len: 0.3 },
+  hamster: { critter: 'hamster' },
+  bands: { n: 18 },
+  dice: { sides: 20 },
+};
+export const CRITTER_MENU = [['hamster', 'Hamster'], ['bunny', 'Bunny'], ['chick', 'Chick']];
+
 export const BRICK_MODES = [['layers', 'Rainbow layers'], ['random', 'Rainbow mix'], ['stripes', 'Stripes'], ['checker', 'Checks'], ['halves', 'Two halves'], ['fade', 'Fade'], ['solid', 'One colour'], ['heart', 'Heart'], ['smiley', 'Smiley'], ['star', 'Star']];
 
 // ---- categories and skins ---------------------------------------------------
 export const CATEGORIES = [
   ['glass', 'Glass'], ['painted', 'Painted'], ['metal', 'Metal'], ['shine', 'Pearl & glow'], ['stone', 'Stone & wood'],
-  ['space', 'Space'], ['sports', 'Sports'], ['critters', 'Critters'], ['food', 'Yummy'], ['bricks', 'Bricks'],
+  ['space', 'Space'], ['sports', 'Sports'], ['critters', 'Critters'], ['food', 'Yummy'], ['bricks', 'Bricks'], ['odd', 'Oddballs'],
 ];
 
 const G = (inner, o = {}) => ({ type: 'glass', ...o, inner: { id: inner, scale: 1.2, density: 1, twist: 0, ...(o.inner || {}) } });
 const O = (pat, o = {}) => ({ type: 'opaque', ...o, pat: { id: pat, scale: 6, twist: 0, mix: 1, cols: [1, 2, 3, 4], ...(o.pat || {}) } });
+const D = (kind, o = {}) => ({ type: 'odd', odd: { kind, ...ODD_DEFAULTS[kind], ...o } });
 
 // colours[0] is the base / first colour; patterns read the slots in pat.cols
 export const SKINS = {
@@ -97,7 +111,7 @@ export const SKINS = {
   rosegold: { label: 'Rose gold', cat: 'metal', ...O('none', { finish: { metal: 1, rough: 0.14 } }), colors: ['#f0b0a0'], material: 'steel' },
   copper: { label: 'Copper', cat: 'metal', ...O('none', { finish: { metal: 1, rough: 0.2 } }), colors: ['#d98a5a'], material: 'steel' },
   brushed: { label: 'Brushed steel', cat: 'metal', ...O('none', { finish: { metal: 1, rough: 0.38 } }), colors: ['#c8ccd2'], material: 'steel' },
-  disco: { label: 'Disco ball', cat: 'metal', ...O('disco', { pat: { scale: 6, cols: [0, 1, 2, 3] }, finish: { metal: 1, rough: 0.05 } }), colors: ['#dfe6ee'], material: 'steel' },
+  disco: { label: 'Disco paint', cat: 'metal', ...O('disco', { pat: { scale: 6, cols: [0, 1, 2, 3] }, finish: { metal: 1, rough: 0.05 } }), colors: ['#dfe6ee'], material: 'steel' },
   titanium: { label: 'Rainbow metal', cat: 'metal', ...O('none', { grad: { kind: 'rainbow', stops: [['#ffffff', 0], ['#ffffff', 1]], dir: [0.3, 1, 0.2], spread: 1 }, finish: { metal: 1, rough: 0.12 } }), colors: ['#ffffff'], material: 'steel' },
   // pearl & glow
   pearl: { label: 'Pearl', cat: 'shine', ...O('none', { finish: { pearl: 1, rough: 0.15 } }), colors: ['#f3ece6'], material: 'stone' },
@@ -157,6 +171,18 @@ export const SKINS = {
   brickstar: { label: 'Brick star', cat: 'bricks', type: 'bricks', bricks: { mode: 'star', n: 6, studs: true }, colors: ['#0055bf', '#ffd500'], material: 'brick', size: 'small' },
   brickstripes: { label: 'Brick stripes', cat: 'bricks', type: 'bricks', bricks: { mode: 'stripes', n: 5, studs: true }, colors: ['#00a650', '#ffffff', '#0090ff'], material: 'brick', size: 'mini' },
   brickchecks: { label: 'Brick checks', cat: 'bricks', type: 'bricks', bricks: { mode: 'checker', n: 5, studs: false }, colors: ['#141418', '#ffffff'], material: 'brick', size: 'mini' },
+  // oddballs: their own shapes, each racing its own way
+  mirrorball: { label: 'Disco ball', cat: 'odd', ...D('disco'), colors: ['#dfe6ee'], material: 'mirror', finish: { rough: 0.06 } },
+  rainbowdisco: { label: 'Rainbow disco', cat: 'odd', ...D('disco', { style: 'rainbow', tiles: 12 }), colors: ['#ff4f9a'], material: 'mirror', finish: { rough: 0.06 } },
+  jelly: { label: 'Jelly', cat: 'odd', ...D('jelly'), colors: ['#ff2d55'], material: 'jelly' },
+  limejelly: { label: 'Lime jelly', cat: 'odd', ...D('jelly', { clear: 0.7, wobble: 1.3 }), colors: ['#6fdc3c'], material: 'jelly' },
+  urchin: { label: 'Spiky', cat: 'odd', ...D('spiky'), colors: ['#7b3fbf', '#ffd23f'], material: 'spiky' },
+  pompom: { label: 'Pom-pom', cat: 'odd', ...D('spiky', { style: 'fluff', n: 150 }), colors: ['#ff9ccf', '#ffffff'], material: 'fluff' },
+  hamster: { label: 'Hamster ball', cat: 'odd', ...D('hamster'), colors: ['#e9a35b', '#2ec4f1'], material: 'hamster' },
+  bunnyball: { label: 'Bunny ball', cat: 'odd', ...D('hamster', { critter: 'bunny' }), colors: ['#eeeae4', '#ff7eb6'], material: 'hamster' },
+  chickball: { label: 'Chick ball', cat: 'odd', ...D('hamster', { critter: 'chick' }), colors: ['#ffd23f', '#3ccf6e'], material: 'hamster' },
+  bandball: { label: 'Band ball', cat: 'odd', ...D('bands'), colors: ['#ff4d5e', '#ffd23f', '#3ccf6e', '#2fb8ff', '#b05cff', '#ff8a3d'], material: 'bands' },
+  d20: { label: 'Lucky dice', cat: 'odd', ...D('dice'), colors: ['#7b3fbf', '#ffffff'], material: 'dice' },
 };
 
 export const SKIN_ORDER = Object.keys(SKINS);
@@ -188,6 +214,7 @@ export function fromSkin(skinId, extra = {}, seed = Math.random()) {
     inner: sk.inner ? { ...sk.inner } : { id: 'none', scale: 1.2, density: 1, twist: 0 },
     finish: { ...DEFAULT_FINISH, ...(sk.type === 'glass' ? { rough: 0 } : {}), ...(sk.finish || {}) },
     bricks: sk.bricks ? { ...sk.bricks } : { mode: 'layers', n: 5, studs: true },
+    odd: sk.odd ? { ...sk.odd } : { kind: 'disco', ...ODD_DEFAULTS.disco },
     material: extra.material || sk.material || 'glass',
     size: extra.size || sk.size || 'std',
     trail: extra.trail || 'none',
@@ -232,13 +259,13 @@ function randomColors(rng) {
   return hues.map((h, i) => hslHex(((h % 1) + 1) % 1, mode === 'mono' ? 0.75 : rng.float(0.65, 0.95), mode === 'mono' ? 0.3 + i * 0.15 : rng.float(0.45, 0.62))).concat(['#ffffff', '#141a3c']);
 }
 
-const KEEP_COLORS = new Set(['ink', 'opal', 'earth', 'gasgiant', 'mars', 'moonball', 'football', 'basketball', 'tennis', 'baseball', 'eightball', 'beachball', 'panda', 'watermelon', 'pumpkin', 'chrome', 'gold', 'rosegold', 'copper', 'brushed', 'titanium', 'snowglobe', 'rainbowbands', 'shells', 'frosted', 'wood', 'agate', 'bricks', 'brickmix', 'eyeball', 'ladybug', 'bee', 'tiger', 'orange', 'sunball', 'moon']);
+const KEEP_COLORS = new Set(['mirrorball', 'rainbowdisco', 'hamster', 'bunnyball', 'chickball', 'bandball', 'ink', 'opal', 'earth', 'gasgiant', 'mars', 'moonball', 'football', 'basketball', 'tennis', 'baseball', 'eightball', 'beachball', 'panda', 'watermelon', 'pumpkin', 'chrome', 'gold', 'rosegold', 'copper', 'brushed', 'titanium', 'snowglobe', 'rainbowbands', 'shells', 'frosted', 'wood', 'agate', 'bricks', 'brickmix', 'eyeball', 'ladybug', 'bee', 'tiger', 'orange', 'sunball', 'moon']);
 
 // A surprising random marble (fills the field; "Surprise me").
 // taken: names already in the field, so nobody shares one
 export function randomMarble(seed, taken = null) {
   const rng = new RNG('rand:' + seed);
-  const cat = rng.weighted({ glass: 9, painted: 7, metal: 3, shine: 3, stone: 2, space: 3, sports: 2, critters: 4, food: 2, bricks: 3 });
+  const cat = rng.weighted({ glass: 9, painted: 7, metal: 3, shine: 3, stone: 2, space: 3, sports: 2, critters: 4, food: 2, bricks: 3, odd: 4 });
   const skin = rng.pick(SKIN_ORDER.filter((k) => SKINS[k].cat === cat));
   const d = fromSkin(skin, {}, seed);
   if (!KEEP_COLORS.has(skin) && rng.chance(0.75)) {
@@ -251,7 +278,7 @@ export function randomMarble(seed, taken = null) {
   }
   if (d.type === 'opaque' && cat === 'painted' && rng.chance(0.2)) d.finish.pearl = rng.float(0.3, 1);
   if (d.type === 'opaque' && cat === 'painted' && rng.chance(0.15)) d.finish.glitter = rng.float(0.4, 1);
-  d.size = d.type === 'bricks' ? rng.pick(['mini', 'mini', 'small']) : rng.pick(['std', 'std', 'std', 'small', 'big', 'big', 'mini', 'mega']);
+  d.size = d.type === 'bricks' ? rng.pick(['mini', 'mini', 'small']) : d.type === 'odd' ? rng.pick(['std', 'std', 'small', 'big']) : rng.pick(['std', 'std', 'std', 'small', 'big', 'big', 'mini', 'mega']);
   if (d.type === 'bricks') d.bricks.n = rng.int(4, 6);
   // named for how it finally looks (its colours and size changed above)
   d.name = marbleName(d, rng, taken);
@@ -294,6 +321,12 @@ export function upgradeDef(d) {
 
 // what a design looks like from far away (strip dots)
 export function swatchOf(d) {
+  if (d.type === 'odd') {
+    const k = d.odd?.kind;
+    if (k === 'disco') return d.odd.style === 'rainbow' ? 'conic-gradient(#ff4d5e, #ffd23f, #3ccf6e, #2fb8ff, #b05cff, #ff4d5e)' : 'radial-gradient(circle at 40% 35%, #ffffff 0 12%, #c9d1dc 35%, #59606c 100%)';
+    if (k === 'bands') return `conic-gradient(${d.colors.slice(0, 5).join(', ')}, ${d.colors[0]})`;
+    if (k === 'hamster') return `radial-gradient(circle at 50% 60%, ${d.colors[0]} 0 38%, #e8f4ff 42%)`;
+  }
   if (d.skin === 'ink' || d.inner?.id === 'shells' || d.pat?.id === 'rainbow' || d.grad?.kind === 'rainbow') return 'conic-gradient(#ff4d5e, #ffd23f, #3ccf6e, #2fb8ff, #b05cff, #ff4d5e)';
   if (d.type === 'bricks' && (d.bricks.mode === 'layers' || d.bricks.mode === 'random')) return 'conic-gradient(#e3000b 0 25%, #ffd500 0 50%, #00a650 0 75%, #0090ff 0)';
   if (d.type === 'glass' && d.inner?.id !== 'none') return `radial-gradient(circle at 40% 35%, #ffffff 0 12%, ${d.colors[0]} 40%, ${d.tint} 100%)`;

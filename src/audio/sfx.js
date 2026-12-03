@@ -5,7 +5,9 @@
 // repeated hits never sound machine-made.
 //
 //   marble voices  glass clink, crystal ring, steel clank, rubber thup,
-//                  wood tok, stone clack, shell pock, brick clatter
+//                  wood tok, stone clack, shell pock, brick clatter; the
+//                  oddballs' chime, squish, prickle, puff, twang, rattle
+//                  and the hamster's eep
 //   surfaces       plastic thunk, glass tink, metal clang
 //   obstacles      bumper boing, peg ticks tuned to a pentatonic scale,
 //                  windmill whap, wrecking-ball bong, door clunk, drain
@@ -127,6 +129,27 @@ const VOICES = {
   thup: (sr, r) => mix([modes(sr, 0.18, [{ f: 190, d: 0.06, g: 1 }, { f: 420, d: 0.04, g: 0.45 }, { f: 880, d: 0.02, g: 0.2 }], r, { jitter: 0.06 })], [burst(sr, 0.035, 0.01, 2400, 150, r), 0.8]),
   bonk: (sr, r) => mix([modes(sr, 0.5, [{ f: 96, d: 0.18, g: 1 }, { f: 205, d: 0.1, g: 0.5 }, { f: 380, d: 0.06, g: 0.3 }, { f: 1100, d: 0.02, g: 0.15 }], r, { jitter: 0.03 })], [burst(sr, 0.04, 0.01, 2500, 60, r), 1]),
   bop: (sr, r) => mix([chirp(sr, 0.18, 130, 95, 0.08, r, 0.4)], [burst(sr, 0.08, 0.03, 900, 80, r), 0.6]),
+  // ---- the oddballs
+  // mirror tiles: a bright little shimmer of glassy metal
+  chime: (sr, r) => mix([modes(sr, 0.6, [{ f: 2930, d: 0.28, g: 1 }, { f: 4410, d: 0.2, g: 0.6 }, { f: 6870, d: 0.12, g: 0.4 }, { f: 9920, d: 0.07, g: 0.25 }], r, { jitter: 0.05 })], [burst(sr, 0.01, 0.003, 11000, 3000, r), 0.5]),
+  // jelly: a wet squish that drops in pitch
+  squish: (sr, r) => mix([chirp(sr, 0.24, 300, 120, 0.1, r, 0.35, 0.1, 13)], [burst(sr, 0.09, 0.035, 1100, 90, r), 0.55]),
+  // spikes: a dry patter of little ticks
+  prickle: (sr, r) => {
+    const one = () => mix([modes(sr, 0.03, [{ f: 3700, d: 0.008, g: 1 }, { f: 6100, d: 0.006, g: 0.5 }], r, { jitter: 0.15 })], [burst(sr, 0.006, 0.0015, 12000, 4000, r), 0.8]);
+    return mix([one(), 1, 0], [one(), 0.75, Math.floor(sr * (0.006 + r() * 0.004))], [one(), 0.6, Math.floor(sr * (0.013 + r() * 0.005))], [one(), 0.4, Math.floor(sr * (0.021 + r() * 0.006))]);
+  },
+  // fluff: a soft puff
+  puff: (sr, r) => mix([burst(sr, 0.09, 0.03, 1300, 120, r)], [modes(sr, 0.1, [{ f: 240, d: 0.03, g: 0.5 }], r, { jitter: 0.1 }), 0.5]),
+  // rubber bands: a low twang
+  twang: (sr, r) => mix([chirp(sr, 0.3, 190, 120, 0.13, r, 0.6, 0.06, 26)], [burst(sr, 0.03, 0.01, 1200, 80, r), 0.7]),
+  // resin dice: a quick clatter
+  rattle: (sr, r) => {
+    const one = () => mix([modes(sr, 0.05, [{ f: 1850, d: 0.018, g: 1 }, { f: 3300, d: 0.01, g: 0.5 }], r, { jitter: 0.08 })], [burst(sr, 0.008, 0.002, 9000, 1800, r), 0.6]);
+    return mix([one(), 1, 0], [one(), 0.6, Math.floor(sr * (0.012 + r() * 0.008))]);
+  },
+  // the hamster ball: a plastic tock and a tiny squeak from inside
+  eep: (sr, r) => mix([modes(sr, 0.12, [{ f: 1150, d: 0.035, g: 1 }, { f: 2300, d: 0.02, g: 0.4 }], r, { jitter: 0.06 })], [burst(sr, 0.015, 0.004, 4000, 500, r), 0.6], [chirp(sr, 0.09, 1700, 2500, 0.05, r, 0.2), 0.35, Math.floor(sr * 0.03)]),
   // the rescue drone's rotors: a buzzy hum that swells and fades
   buzz: (sr, r) => {
     const a = chirp(sr, 0.75, 150, 185, 0.5, r, 1.0, 0.18, 46);
@@ -186,4 +209,11 @@ export const MATERIAL_VOICE = {
   volleyball: { voice: 'thup', hard: 0.35, weight: 0.7 },
   bowling: { voice: 'bonk', hard: 1.1, weight: 2 },
   beach: { voice: 'bop', hard: 0.15, weight: 0.4 },
+  mirror: { voice: 'chime', hard: 1, weight: 1.2 },
+  jelly: { voice: 'squish', hard: 0.15, weight: 0.7 },
+  spiky: { voice: 'prickle', hard: 0.6, weight: 0.7 },
+  fluff: { voice: 'puff', hard: 0.1, weight: 0.3 },
+  bands: { voice: 'twang', hard: 0.25, weight: 0.7 },
+  dice: { voice: 'rattle', hard: 0.9, weight: 1 },
+  hamster: { voice: 'eep', hard: 0.5, weight: 0.5 },
 };

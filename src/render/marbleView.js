@@ -1,4 +1,5 @@
-// A marble on screen: the shader sphere (or the brick ball), placed and
+// A marble on screen: the shader sphere (or the brick ball, or an odd
+// marble built from its own shapes: render/oddMarbles.js), placed and
 // turned from its physics ball every frame. Every shader marble shares ONE
 // program; a design is just uniform values, so editing is instant.
 
@@ -10,6 +11,7 @@ import { shaderParams, upgradeDef } from '../marbles/catalog.js';
 import { SIZES } from '../marbles/physics.js';
 import { GLASS_U, GLASS_LAYER } from './glassPass.js';
 import { opticsOf } from './caustics.js';
+import { buildOdd } from './oddMarbles.js';
 
 let _sphere = null;
 function sphereGeo() {
@@ -242,6 +244,7 @@ export class MarbleView {
     this.mat = null;
     this.mesh = null;
     this.voxel = false;
+    this.odd = null;
     this.shadow = opts.shadow ?? true;
     this._build();
   }
@@ -250,10 +253,26 @@ export class MarbleView {
     const def = this.def;
     // how it bends and gives off light (caustics.js)
     this.optics = opticsOf(def);
-    if (this.mesh) {
+    if (this.odd) {
+      this.object.remove(this.odd.root);
+      this.odd.dispose();
+      this.odd = null;
+    } else if (this.mesh) {
       this.object.remove(this.mesh);
       if (this.voxel) this.mat?.dispose();
       else release(this.mat);
+    }
+    if (def.type === 'odd') {
+      const o = (this.odd = buildOdd(def));
+      this.mesh = o.spin;
+      this.mat = null;
+      this.voxel = false;
+      o.root.scale.setScalar(this.r);
+      o.root.traverse((m) => {
+        if (m.isMesh) m.castShadow = this.shadow && m.userData.shadow !== false;
+      });
+      this.object.add(o.root);
+      return;
     }
     if (def.type === 'bricks') {
       const f = def.finish || {};
@@ -275,7 +294,7 @@ export class MarbleView {
   // change the design in place (workshop); keeps the turn of the marble
   setDef(def) {
     const q = this.mesh.quaternion.clone();
-    const rebuild = def.type === 'bricks' || this.voxel;
+    const rebuild = def.type === 'bricks' || this.voxel || def.type === 'odd' || this.odd;
     this.def = def;
     if (rebuild) this._build();
     else {
@@ -296,7 +315,7 @@ export class MarbleView {
 
   setRadius(r) {
     this.r = r;
-    this.mesh.scale.setScalar(r);
+    (this.odd ? this.odd.root : this.mesh).scale.setScalar(r);
   }
 
   // place from a physics ball, interpolating between the last two steps
@@ -307,12 +326,17 @@ export class MarbleView {
     _qb.set(b.qx, b.qy, b.qz, b.qw);
     if (_qa.dot(_qb) < 0) _qb.set(-b.qx, -b.qy, -b.qz, -b.qw);
     this.mesh.quaternion.slerpQuaternions(_qa, _qb, a);
+    // odd marbles move in their own ways (the jelly squashes, the hamster runs)
+    if (this.odd) {
+      this._ballSeen = performance.now() / 1000;
+      this.odd.update?.(this, b);
+    }
   }
 
   // what's under it (the ground term in marbleShader.js), easing toward the
   // new surface by k, so crossing from one piece to the next doesn't pop
   setGround(r, g, b, a, nx = 0, ny = 1, nz = 0, k = 1) {
-    if (this.voxel) return;
+    if (this.voxel || this.odd) return;
     const u = this.mat.uniforms;
     if (!u.uGround) return;
     const G = u.uGround.value;
@@ -324,6 +348,10 @@ export class MarbleView {
   }
 
   tick(t, camDist = 10) {
+    if (this.odd) {
+      this.odd.tick?.(this, t);
+      return;
+    }
     if (this.voxel) return;
     const u = this.mat.uniforms;
     u.uTime.value = t;
@@ -332,7 +360,8 @@ export class MarbleView {
   }
 
   dispose() {
-    if (this.voxel) this.mat?.dispose();
+    if (this.odd) this.odd.dispose();
+    else if (this.voxel) this.mat?.dispose();
     else release(this.mat);
   }
 }

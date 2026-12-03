@@ -21,6 +21,19 @@ export const MATERIALS = {
   volleyball: { label: 'Volleyball', density: 0.34, e: 0.8, eBall: 0.8, mu: 0.55, crr: 0.011, k: 0.6, air: 1.15 },
   bowling: { label: 'Bowling ball', density: 2.3, e: 0.28, eBall: 0.7, mu: 0.3, crr: 0.006, k: 0.4, air: 1 },
   beach: { label: 'Beach ball', density: 0.18, e: 0.72, eBall: 0.62, mu: 0.5, crr: 0.016, k: 0.62, air: 1.55 },
+  // the oddballs (render/oddMarbles.js), each its own way: mirror tiles
+  // slide and chatter on their facets; jelly bounces high but rolls slowly
+  // (it gives); spikes grip and clatter; fluff is light and catches the
+  // air; bands are the bounciest of all; a die tumbles face to face; a
+  // hamster ball is a light shell whose hamster runs on when it's slow
+  // (only: the material belongs to that kind of odd marble alone)
+  mirror: { label: 'Mirror tiles', density: 1.25, e: 0.45, eBall: 0.86, mu: 0.22, crr: 0.009, k: 0.42, air: 1, bumpy: 0.35 },
+  jelly: { label: 'Jelly', density: 0.62, e: 0.86, eBall: 0.9, mu: 0.7, crr: 0.026, k: 0.4, air: 1.04 },
+  spiky: { label: 'Spikes', density: 0.7, e: 0.3, eBall: 0.55, mu: 0.95, crr: 0.02, k: 0.45, air: 1.12, bumpy: 1.3 },
+  fluff: { label: 'Fluff', density: 0.24, e: 0.35, eBall: 0.5, mu: 0.85, crr: 0.018, k: 0.5, air: 1.28 },
+  bands: { label: 'Rubber bands', density: 0.6, e: 0.85, eBall: 0.86, mu: 0.88, crr: 0.016, k: 0.4, air: 1.05, bumpy: 0.15 },
+  dice: { label: 'Dice', density: 1.15, e: 0.48, eBall: 0.8, mu: 0.4, crr: 0.012, k: 0.4, air: 1, bumpy: 1.6 },
+  hamster: { label: 'Hamster power', density: 0.42, e: 0.6, eBall: 0.7, mu: 0.42, crr: 0.011, k: 0.6, air: 1.05, drive: 3.2, only: 'hamster' },
 };
 
 export const SIZES = {
@@ -35,7 +48,7 @@ export const SIZES = {
 export function ballProps(def) {
   const m = MATERIALS[def.material] || MATERIALS.glass;
   const s = SIZES[def.size] || SIZES.std;
-  return { r: s.r, density: m.density, e: m.e, eBall: m.eBall, mu: m.mu, crr: m.crr, k: m.k, air: m.air, bumpy: m.bumpy || 0 };
+  return { r: s.r, density: m.density, e: m.e, eBall: m.eBall, mu: m.mu, crr: m.crr, k: m.k, air: m.air, bumpy: m.bumpy || 0, drive: m.drive || 0 };
 }
 
 // 0..10 stat bars, derived from the physics so they can't lie.

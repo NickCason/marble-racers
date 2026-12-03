@@ -42,6 +42,13 @@ export const MARBLE_SIDE = {
   volleyball: { note: 'floaty', bright: 0.55 },
   bowling: { note: 'very heavy', bright: 1.15 },
   beach: { note: 'super light', bright: 0.4 },
+  mirror: { note: 'slides, chatters', bright: 1.2 },
+  jelly: { note: 'bouncy, slow', bright: 0.3 },
+  spiky: { note: 'grippy, bumpy', bright: 0.6 },
+  fluff: { note: 'floaty', bright: 0.3 },
+  bands: { note: 'super bouncy', bright: 0.45 },
+  dice: { note: 'tumbles', bright: 0.95 },
+  hamster: { note: 'runs on', bright: 0.7 },
 };
 
 // ---- the surface side --------------------------------------------------

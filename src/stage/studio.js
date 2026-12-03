@@ -426,7 +426,7 @@ export class Studio {
     items.length = 0;
     for (const v of this.views) {
       const o = v.optics;
-      if (!o || (!o.lens && !o.glow)) continue;
+      if (!o || (!o.lens && !o.glow && !o.disco)) continue;
       const it = v.lensItem || (v.lensItem = { x: 0, y: 0, z: 0, r: 0, quat: null, optics: null, light: 1, beam: 0 });
       const p = v.object.position;
       it.x = p.x; it.y = p.y; it.z = p.z;

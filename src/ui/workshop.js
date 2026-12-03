@@ -7,6 +7,9 @@
 //   Pattern   paint a pattern (opaque) or choose what's inside (glass),
 //             with size / twist / strength
 //   Bricks    brick ball patterns, brick size, studs
+//   Oddballs  each its own: the disco ball's tiles, the jelly's wobble, the
+//             spikes (or fluff), who's in the hamster ball, how many bands,
+//             the dice's sides
 //   Finish    shine, metal, pearl, glitter, glow, frost
 //   Size      size and what it's made of (how it races)
 //   Name
@@ -14,7 +17,7 @@
 import { h, icon } from './dom.js';
 import { colorPicker } from './colorpicker.js';
 import { chipFor } from '../marbles/thumbs.js';
-import { CATEGORIES, SKINS, SKIN_ORDER, PATTERN_MENU, INTERIOR_MENU, GRADIENT_KINDS, BRICK_MODES, fromSkin, randomMarble, upgradeDef } from '../marbles/catalog.js';
+import { CATEGORIES, SKINS, SKIN_ORDER, PATTERN_MENU, INTERIOR_MENU, GRADIENT_KINDS, BRICK_MODES, CRITTER_MENU, fromSkin, randomMarble, upgradeDef } from '../marbles/catalog.js';
 import { marbleName } from '../names/marbleNames.js';
 import { marbleStats, MATERIALS, SIZES } from '../marbles/physics.js';
 import { RNG } from '../rng.js';
@@ -58,7 +61,8 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
 
   const TABS = () => {
     const t = [['look', 'Look'], ['colors', 'Colours']];
-    if (def.type !== 'bricks') t.push(['fade', 'Fade'], ['pattern', def.type === 'glass' ? 'Inside' : 'Pattern']);
+    if (def.type === 'odd') t.push(['odd', { disco: 'Tiles', jelly: 'Wobble', spiky: def.odd.style === 'fluff' ? 'Fluff' : 'Spikes', hamster: "Who's inside", bands: 'Bands', dice: 'Dice' }[def.odd.kind] || 'Shape']);
+    else if (def.type !== 'bricks') t.push(['fade', 'Fade'], ['pattern', def.type === 'glass' ? 'Inside' : 'Pattern']);
     else t.push(['bricks', 'Bricks']);
     t.push(['finish', 'Finish'], ['size', 'Size & stuff'], ['name', 'Name']);
     return t;
@@ -119,6 +123,10 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
       const id = def.inner.id;
       const n = { none: 0, bubbles: 0, petals: 2, ribbons: 4, ink: def.inner.twist > 0.5 ? 4 : 0, galaxy: 2, lava: 2, opal: 1, core: 2, figure: 1, glitter: 2, aurora: 2, snow: 1, helix: 3, smoke: 2, shells: 0 }[id] ?? 2;
       for (let i = 0; i < n; i++) out.push([i, ['Inside colour', 'Second colour', 'Third colour', 'Fourth colour'][i]]);
+    } else if (def.type === 'odd') {
+      const k = def.odd.kind;
+      const names = { disco: def.odd.style === 'color' ? ['Tiles'] : [], jelly: ['Jelly'], spiky: def.odd.style === 'fluff' ? ['Fluff', 'Second fluff'] : ['Ball', 'Spike tips'], hamster: ['Fur', 'Ball trim'], bands: ['Band one', 'Band two', 'Band three', 'Band four', 'Band five'], dice: ['Dice', 'Numbers'] }[k] || [];
+      names.forEach((n, i) => out.push([i, n]));
     } else if (def.type === 'bricks') {
       const m = def.bricks.mode;
       const n = m === 'layers' || m === 'random' ? 0 : m === 'solid' ? 1 : m === 'stripes' ? 3 : 2;
@@ -324,11 +332,61 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
     ];
   }
 
+  // an odd marble's own knobs
+  function odd() {
+    const o = def.odd;
+    const set = (k, v, rebuild = false) => {
+      o[k] = v;
+      if (rebuild) changed(true);
+      else live();
+    };
+    const mix = (label) => h('button', { class: 'btn small plastic white tap', style: { alignSelf: 'flex-start' }, onclick: () => { def.seed = Math.floor(Math.random() * 1000); live(); } }, icon('dice'), label);
+    const out = [];
+    if (o.kind === 'disco') {
+      out.push(chips([['silver', 'Silver'], ['gold', 'Gold'], ['rainbow', 'Rainbow'], ['color', 'My colour']], o.style, (k) => { set('style', k, true); drawBody(); }));
+      out.push(slider('Tiles', 8, 20, 1, o.tiles, (v) => set('tiles', Math.round(v)), (v) => (v <= 9 ? 'big' : v >= 19 ? 'tiny' : '')));
+      out.push(h('p', { class: 'hint' }, 'In the sun, every tile throws a spot of light on the track.'));
+    } else if (o.kind === 'jelly') {
+      out.push(slider('Wobble', 0.3, 2, 0.01, o.wobble, (v) => set('wobble', v)));
+      out.push(slider('See-through', 0.1, 0.9, 0.01, o.clear, (v) => set('clear', v)));
+      out.push(chips([[1, 'Bubbles'], [0, 'No bubbles']], o.bubbles === false ? 0 : 1, (k) => { set('bubbles', !!k); drawBody(); }));
+    } else if (o.kind === 'spiky') {
+      out.push(chips([['spikes', 'Spikes'], ['fluff', 'Fluffy']], o.style, (k) => {
+        o.style = k;
+        o.n = k === 'fluff' ? 150 : 42;
+        // fluff is light and floaty, spikes grip
+        if (def.material === 'spiky' || def.material === 'fluff') def.material = k === 'fluff' ? 'fluff' : 'spiky';
+        changed(true);
+        drawBody();
+      }));
+      out.push(slider(o.style === 'fluff' ? 'Tufts' : 'How many', o.style === 'fluff' ? 80 : 16, o.style === 'fluff' ? 220 : 90, 1, o.n, (v) => set('n', Math.round(v))));
+      if (o.style !== 'fluff') out.push(slider('Spike length', 0.15, 0.45, 0.01, o.len, (v) => set('len', v)));
+      out.push(mix('Mix it up'));
+    } else if (o.kind === 'hamster') {
+      out.push(chips(CRITTER_MENU, o.critter, (k) => {
+        o.critter = k;
+        const fur = { hamster: '#e9a35b', bunny: '#eeeae4', chick: '#ffd23f' }[k];
+        if (fur) def.colors[0] = fur;
+        changed(true);
+        drawBody();
+      }));
+      out.push(h('p', { class: 'hint' }, 'It runs inside its ball, and keeps going when the ball slows down.'));
+    } else if (o.kind === 'bands') {
+      out.push(slider('How many bands', 6, 36, 1, o.n, (v) => set('n', Math.round(v))));
+      out.push(mix('Wrap them again'));
+    } else if (o.kind === 'dice') {
+      out.push(chips([[20, 'Twenty sides'], [12, 'Twelve sides']], o.sides === 12 ? 12 : 20, (k) => { set('sides', k); drawBody(); }));
+    }
+    return out;
+  }
+
   function finish() {
     const f = def.finish;
     const out = [];
     out.push(slider('Shine', 0, 1, 0.01, 1 - f.rough, (v) => { f.rough = 1 - v; live(); }));
-    if (def.type !== 'glass') {
+    if (def.type === 'odd') {
+      // (their shapes make their own looks: just shine and glow)
+    } else if (def.type !== 'glass') {
       out.push(slider('Metal', 0, 1, 0.01, f.metal, (v) => { f.metal = v; live(); }));
       if (def.type !== 'bricks') out.push(slider('Pearl', 0, 1, 0.01, f.pearl, (v) => { f.pearl = v; live(); }));
       if (def.type !== 'bricks') {
@@ -353,7 +411,8 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
   function size() {
     const sizes = chips(Object.keys(SIZES).map((k) => [k, SIZES[k].label]), def.size, (k) => { def.size = k; studio.views[0] && studio.views[0].setRadius(0.75 * (SIZES[k].r / 0.5) ** 0.5); updateStats(); drawBody(); });
     const mats = h('div', { class: 'seg' });
-    for (const k of Object.keys(MATERIALS)) mats.appendChild(h('button', { class: def.material === k ? 'on' : '', onclick: () => { def.material = k; updateStats(); drawBody(); } }, MATERIALS[k].label, h('small', null, matNote(k))));
+    // (a material that belongs to one kind of odd marble shows for it alone)
+    for (const k of Object.keys(MATERIALS).filter((m) => !MATERIALS[m].only || (def.type === 'odd' && def.odd.kind === MATERIALS[m].only))) mats.appendChild(h('button', { class: def.material === k ? 'on' : '', onclick: () => { def.material = k; updateStats(); drawBody(); } }, MATERIALS[k].label, h('small', null, matNote(k))));
     return [h('h3', null, 'How big'), sizes, h('h3', { style: { marginTop: '8px' } }, 'Made of (how it races)'), mats];
   }
 
@@ -365,7 +424,7 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
 
   function drawBody() {
     body.innerHTML = '';
-    const parts = { look, colors: colours, fade, pattern, bricks, finish, size, name }[tab]();
+    const parts = { look, colors: colours, fade, pattern, bricks, odd, finish, size, name }[tab]();
     for (const p of [].concat(parts)) body.appendChild(p);
   }
 

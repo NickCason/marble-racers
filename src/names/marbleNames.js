@@ -168,6 +168,13 @@ const FINISH = {
   metal: { adj: ['Shiny', 'Chrome', 'Silver', 'Gleaming'], noun: ['Chrome', 'Mirror', 'Shiny', 'Sterling'], pre: ['Chrome', 'Silver'] },
   pearl: { adj: ['Pearly', 'Shimmery', 'Opal'], noun: ['Pearl', 'Shimmer', 'Opal'], pre: ['Pearl', 'Shimmer'] },
   frost: { adj: ['Frosty', 'Misty', 'Foggy'], noun: ['Frost', 'Mist', 'Fog'], pre: ['Frost', 'Mist'] },
+  mirror: { adj: ['Disco', 'Dazzling', 'Sparkly', 'Groovy'], noun: ['Disco', 'Dazzler', 'Glitterball', 'Sparkle'], pre: ['Disco', 'Dazzle', 'Groove'] },
+  jelly: { adj: ['Wobbly', 'Jiggly', 'Squishy', 'Gummy'], noun: ['Jelly', 'Gummy', 'Wobbler', 'Jiggles', 'Jellybean'], pre: ['Jelly', 'Gummy', 'Wobble'] },
+  spiky: { adj: ['Spiky', 'Prickly', 'Pointy'], noun: ['Urchin', 'Prickles', 'Cactus', 'Porcupine', 'Spike'], pre: ['Spike', 'Prickle'] },
+  fluff: { adj: ['Fluffy', 'Fuzzy', 'Puffy', 'Cuddly'], noun: ['Pom-Pom', 'Fluff', 'Fuzzball', 'Puff', 'Dandelion'], pre: ['Fluff', 'Puff', 'Fuzz'] },
+  bands: { adj: ['Stretchy', 'Twangy', 'Springy', 'Bouncy'], noun: ['Twang', 'Stretch', 'Boing', 'Rubberband'], pre: ['Twang', 'Stretch'] },
+  dice: { adj: ['Lucky', 'Rolling', 'Tumbly'], noun: ['Dice', 'Lucky', 'Twenty', 'Roller'], pre: ['Dice', 'Lucky'] },
+  hamster: { adj: ['Speedy', 'Busy', 'Whiskery', 'Squeaky'], noun: ['Nibbles', 'Whiskers', 'Peanut', 'Squeaker', 'Pipsqueak'], pre: ['Squeak', 'Nibble', 'Whisk'] },
 };
 
 // ---------------------------------------------------------------- family (skin category)
@@ -180,6 +187,7 @@ const FAMILY = {
   stone: { adj: ['Rocky', 'Ancient', 'Solid'], noun: ['Pebble', 'Fossil', 'Cobble'], pre: ['Rock', 'Fossil'] },
   shine: { adj: ['Shiny', 'Glimmering', 'Radiant'], noun: ['Glimmer', 'Gleam', 'Shine'], pre: ['Shine', 'Gleam'] },
   bricks: { adj: ['Blocky', 'Brick', 'Pixel'], noun: ['Bricks', 'Blocks', 'Builder', 'Stacker'], pre: ['Brick', 'Block'] },
+  odd: { adj: ['Odd', 'Wacky', 'Silly', 'Funny'], noun: ['Oddball', 'Wonder', 'Whatsit', 'Doodad'], pre: ['Odd', 'Wacky'] },
 };
 
 // ---------------------------------------------------------------- everyone
@@ -206,9 +214,11 @@ const SKIN_WORDS = {
   ladybug: ['Ladybird', 'Dotty'], bee: ['Bumble', 'Buzzy'], tiger: ['Roary', 'Tigress'], leopard: ['Leopard', 'Prowler'], panda: ['Bamboo', 'Pandy'], dragon: ['Dragon', 'Scorch'], dinoegg: ['Dino', 'Hatchling', 'Rex'],
   watermelon: ['Melon', 'Juicy'], pumpkin: ['Pumpkin', 'Jack'], gumball: ['Gumball', 'Chewy'], sprinkles: ['Sprinkles', 'Cupcake'], orange: ['Tangerine', 'Zest'], mint: ['Minty', 'Peppermint'],
   bricks: ['Bricks', 'Blocky'], brickheart: ['Lovebrick'], bricksmile: ['Grinbrick'], brickstar: ['Starbrick'],
+  mirrorball: ['Disco', 'Boogie', 'Groovy'], rainbowdisco: ['Rainbow Disco', 'Boogie'], jelly: ['Jelly', 'Wobbles'], limejelly: ['Lime Jelly', 'Jiggles'], urchin: ['Urchin', 'Prickles'], pompom: ['Pom-Pom', 'Fluffy'],
+  hamster: ['Hammy', 'Nibbles', 'Peanut'], bunnyball: ['Bunny', 'Hoppy', 'Thumper'], chickball: ['Chickie', 'Peep', 'Nugget'], bandball: ['Twang', 'Boing'], d20: ['Lucky Twenty', 'Crit', 'Natural Twenty'],
 };
 
-const MAT_OF = (def) => def.material || (def.type === 'glass' ? 'glass' : def.type === 'bricks' ? 'brick' : 'stone');
+const MAT_OF = (def) => def.material || (def.type === 'glass' ? 'glass' : def.type === 'bricks' ? 'brick' : def.type === 'odd' ? 'mirror' : 'stone');
 
 // gather the marble's weighted word pools
 function poolsFor(def) {

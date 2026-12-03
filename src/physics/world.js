@@ -33,6 +33,7 @@ export class Ball {
     this.crr = props.crr ?? 0.008; // rolling resistance
     this.air = props.air ?? 1; // drag multiplier
     this.bumpy = props.bumpy ?? 0; // rattle when rolling (voxel marbles)
+    this.drive = props.drive ?? 0; // pushes itself on when slow (the hamster ball)
     // state
     this.px = 0; this.py = 0; this.pz = 0;
     this.vx = 0; this.vy = 0; this.vz = 0;
@@ -334,6 +335,16 @@ export class World {
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
       if (!b.active || b.frozen) continue;
+      // a marble that runs (the hamster in its ball): on the track and
+      // slow, it pushes on the way it's going - less the faster it goes
+      if (b.drive > 0 && b.inContact && !b.ghost) {
+        const vh = Math.hypot(b.vx, b.vz);
+        if (vh > 0.15 && vh < 2.2) {
+          const a = (b.drive * this.dt * (1 - vh / 2.2)) / vh;
+          b.vx += b.vx * a;
+          b.vz += b.vz * a;
+        }
+      }
       // clamp silly speeds (should never trigger)
       const sp2 = b.vx * b.vx + b.vy * b.vy + b.vz * b.vz;
       if (sp2 > 60 * 60) {

@@ -22,6 +22,9 @@
 //                      through, so only a faint coloured glow
 //   frosted            no focus at all: a soft, wide glow through the shadow
 //   glowing finishes   a pool of the marble's own light round it, sun or no sun
+//   mirror ball        spots of sun thrown all round it, one per tile that
+//                      catches it, dancing as it rolls (render/oddMarbles.js)
+//   jelly              a soft glow of its colour through its shadow
 //   painted, pearl, metal, bricks: no caustic (just their shadow)
 // The insides are cast through the whole marble, not one slice of it, and
 // upside down (a ball lens turns the picture over); inks, smoke, aurora and
@@ -42,6 +45,7 @@ import { INTERIORS } from '../marbles/catalog.js';
 
 export const LENS_MAX = 10;
 export const GLOW_MAX = 6;
+export const DISCO_MAX = 3;
 
 const vecs = (n) => Array.from({ length: n }, () => new THREE.Vector4());
 export const LENS = {
@@ -56,6 +60,10 @@ export const LENS = {
   uGlowN: { value: 0 },
   uGlowP: { value: vecs(GLOW_MAX) }, // centre, radius
   uGlowC: { value: vecs(GLOW_MAX) }, // light colour * strength
+  uDiscoN: { value: 0 },
+  uDiscoP: { value: vecs(DISCO_MAX) }, // centre, radius
+  uDiscoQ: { value: vecs(DISCO_MAX) }, // orientation (the tiles turn with it)
+  uDiscoC: { value: vecs(DISCO_MAX) }, // light (rgb), rows of tiles (< 0: rainbow tiles)
   uLensSun: { value: new THREE.Vector3(0, 1, 0) }, // toward the sun
   uLensSunCol: { value: new THREE.Color(1, 1, 1) }, // sun colour * intensity
   uLensLUT: { value: null },
@@ -109,6 +117,7 @@ const f = (x) => x.toFixed(4);
 const PARS = /* glsl */ `
 #define LENS_MAX ${LENS_MAX}
 #define GLOW_MAX ${GLOW_MAX}
+#define DISCO_MAX ${DISCO_MAX}
 uniform int uLensN;
 uniform vec4 uLensP[LENS_MAX];
 uniform vec4 uLensQ[LENS_MAX];
@@ -120,6 +129,10 @@ uniform vec4 uLensD[LENS_MAX];
 uniform int uGlowN;
 uniform vec4 uGlowP[GLOW_MAX];
 uniform vec4 uGlowC[GLOW_MAX];
+uniform int uDiscoN;
+uniform vec4 uDiscoP[DISCO_MAX];
+uniform vec4 uDiscoQ[DISCO_MAX];
+uniform vec4 uDiscoC[DISCO_MAX];
 uniform vec3 uLensSun;
 uniform vec3 uLensSunCol;
 uniform sampler2D uLensLUT;
@@ -382,6 +395,53 @@ vec3 lensLight(vec3 P, vec3 N) {
     }
     sum *= uLensSunCol * nl;
   }
+  // mirror balls throw spots of sun all round them. The tile that sends
+  // the sun to P faces halfway between the sun and P (seen from the ball):
+  // find the tile nearest that way - the same rows and tiles as the ball's
+  // own - and P is lit if it's in that tile's beam. A flat mirror sends a
+  // beam its own size, so a spot is a tile wide wherever it lands.
+  for (int i = 0; i < DISCO_MAX; i++) {
+    if (i >= uDiscoN) break;
+    vec4 cp = uDiscoP[i];
+    vec3 d = P - cp.xyz;
+    float dist = length(d);
+    float R = cp.w;
+    if (dist < R * 1.05 || dist > R * 16.0) continue;
+    vec3 dn = d / dist;
+    float facing = dot(N, -dn);
+    if (facing <= 0.0) continue;
+    vec4 q = uDiscoQ[i];
+    vec4 C = uDiscoC[i];
+    float rows = abs(C.w);
+    vec3 nw = vec3(0.0);
+    float row = 0.0, k = 0.0, n = 4.0;
+    // the tile: seen from the centre first, then again from that tile
+    // (close to the ball the tile itself is a fair way from the centre)
+    vec3 from = cp.xyz;
+    for (int it = 0; it < 2; it++) {
+      vec3 hm = lensRot(q, normalize(normalize(P - from) + uLensSun));
+      float lat = asin(clamp(hm.y, -1.0, 1.0));
+      row = clamp(floor((lat / 3.14159265 + 0.5) * rows), 0.0, rows - 1.0);
+      float latC = ((row + 0.5) / rows - 0.5) * 3.14159265;
+      n = max(4.0, floor(2.0 * rows * cos(latC) + 0.5));
+      k = floor(atan(hm.z, hm.x) / 6.2831853 * n + 0.5);
+      float lonC = k / n * 6.2831853;
+      vec3 nc = vec3(cos(latC) * cos(lonC), sin(latC), cos(latC) * sin(lonC));
+      nw = lensRot(vec4(-q.xyz, q.w), nc);
+      from = cp.xyz + nw * R;
+    }
+    // that tile's beam: the sun reflected off it, a tile wide
+    vec3 rb = reflect(-uLensSun, nw);
+    vec3 d2 = P - from;
+    float along = dot(d2, rb);
+    if (along <= 0.0) continue;
+    float off = length(d2 - rb * along);
+    float w = 3.14159265 / rows * R * 0.85;
+    float spot = smoothstep(w * 0.5, w * 0.3, off) * step(0.05, dot(nw, uLensSun));
+    if (spot <= 0.0) continue;
+    vec3 tc = C.w < 0.0 ? 0.3 + 0.8 * lensHue(fract(row * 0.618034 + mod(k, n) * 0.381966)) : vec3(1.0);
+    sum += C.rgb * tc * (spot * facing * smoothstep(R * 16.0, R * 9.0, dist)) * uLensSunCol;
+  }
   // glowing marbles light up the track round them
   for (int i = 0; i < GLOW_MAX; i++) {
     if (i >= uGlowN) break;
@@ -400,7 +460,7 @@ vec3 lensLight(vec3 P, vec3 N) {
 
 const APPLY = /* glsl */ `
 #include <lights_fragment_end>
-if (uLensN + uGlowN > 0) {
+if (uLensN + uGlowN + uDiscoN > 0) {
   vec3 lensN = inverseTransformDirection(normal, viewMatrix);
   vec3 lensE = lensLight(vLensWorld, lensN);
   reflectedLight.directDiffuse += lensE * BRDF_Lambert(material.diffuseContribution) + lensE * material.specularColorBlended * 0.08;
@@ -458,6 +518,27 @@ export function opticsOf(def) {
     out.glowCol = gc;
     out.glow = def.type === 'glass' ? glow * 0.55 : def.type === 'bricks' ? glow * 0.35 : glow;
   }
+  if (def.type === 'odd') {
+    const k = def.odd?.kind;
+    if (k === 'disco') {
+      // spots of sun from every tile (the same rows as render/oddMarbles.js)
+      const st = def.odd.style;
+      out.disco = true;
+      out.discoCol = lin(st === 'gold' ? '#ffcf5a' : st === 'color' ? cols[0] : '#ffffff');
+      out.rows = Math.max(8, Math.min(22, Math.round(def.odd.tiles || 14))) * (st === 'rainbow' ? -1 : 1);
+    } else if (k === 'jelly') {
+      // light through jelly: no focus, a soft glow of its colour
+      const c = lin(cols[0]);
+      out.lens = true;
+      out.kind = 0;
+      out.T = new THREE.Color(0.05 + c.r * 0.85, 0.05 + c.g * 0.85, 0.05 + c.b * 0.85);
+      out.frost = 1;
+      out.cols = [0, 1, 2, 3].map(() => lin('#ffffff'));
+      out.scale = 1.2;
+      out.twist = 0;
+    }
+    return out;
+  }
   if (def.type !== 'glass') return out;
   out.lens = true;
   const kind = INTERIORS[def.inner?.id] || 0;
@@ -497,13 +578,13 @@ export function updateCaustics(items, env, camera) {
   for (const it of items) {
     if (!it.optics) continue;
     _sph.center.set(it.x, it.y, it.z);
-    _sph.radius = it.r * (it.optics.glow ? 6 : 3.5);
+    _sph.radius = it.r * (it.optics.disco ? 16 : it.optics.glow ? 6 : 3.5);
     if (!_frustum.intersectsSphere(_sph)) continue;
     it._d = (it.x - cam.x) ** 2 + (it.y - cam.y) ** 2 + (it.z - cam.z) ** 2;
     _cand.push(it);
   }
   _cand.sort((a, b) => a._d - b._d);
-  let n = 0, g = 0;
+  let n = 0, g = 0, dc = 0;
   const U = LENS;
   for (const it of _cand) {
     const o = it.optics;
@@ -520,6 +601,14 @@ export function updateCaustics(items, env, camera) {
       U.uLensD.value[n].set(c[3].r, c[3].g, c[3].b, o.twist);
       n++;
     }
+    if (o.disco && dc < DISCO_MAX && it.light > 0.02) {
+      U.uDiscoP.value[dc].set(it.x, it.y, it.z, it.r);
+      const q = it.quat || _q.identity();
+      U.uDiscoQ.value[dc].set(q.x, q.y, q.z, q.w);
+      const k = it.light * 0.85;
+      U.uDiscoC.value[dc].set(o.discoCol.r * k, o.discoCol.g * k, o.discoCol.b * k, o.rows);
+      dc++;
+    }
     if (o.glow > 0 && g < GLOW_MAX) {
       U.uGlowP.value[g].set(it.x, it.y, it.z, it.r);
       const s = o.glow * 2.6;
@@ -529,9 +618,11 @@ export function updateCaustics(items, env, camera) {
   }
   U.uLensN.value = n;
   U.uGlowN.value = g;
+  U.uDiscoN.value = dc;
 }
 
 export function clearCaustics() {
   LENS.uLensN.value = 0;
   LENS.uGlowN.value = 0;
+  LENS.uDiscoN.value = 0;
 }

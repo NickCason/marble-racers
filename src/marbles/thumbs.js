@@ -54,7 +54,7 @@ export class Thumbs {
   }
 
   key(def) {
-    return JSON.stringify([def.type, def.skin, def.colors, def.tint, def.grad, def.pat, def.inner, def.finish, def.bricks, def.seed, def.style, def.knobs]);
+    return JSON.stringify([def.type, def.skin, def.colors, def.tint, def.grad, def.pat, def.inner, def.finish, def.bricks, def.type === 'odd' ? def.odd : null, def.seed, def.style, def.knobs]);
   }
 
   peek(def) {
