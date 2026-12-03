@@ -9,6 +9,7 @@
 // every layer.
 
 import * as THREE from 'three';
+import { HOLO_PARS } from './holo.js';
 
 export const GLASS_LAYER = 1;
 
@@ -117,25 +118,13 @@ export function trackGlassMaterial(env, tint = 0xeaf7ff, extraUniforms = {}, opt
       uniform vec3 uSunCol;
       uniform vec3 uTint;
       uniform float uTintAmt;
-      uniform vec3 uCutCam;
-      uniform vec4 uCutTarget;
-      uniform float uCutOn;
+      ${HOLO_PARS}
       varying vec3 vW;
       varying vec3 vN;
       varying vec3 vCutWorld;
       void main() {
-        if (uCutOn > 0.01) {
-          vec3 seg = uCutTarget.xyz - uCutCam;
-          float L = length(seg);
-          vec3 dir = seg / max(L, 0.001);
-          vec3 rel = vCutWorld - uCutCam;
-          float along = dot(rel, dir);
-          if (along > 0.2 && along < L - uCutTarget.w * 0.5) {
-            float dist = length(rel - dir * along);
-            float rad = mix(0.35, uCutTarget.w * 0.55 + 0.45, clamp(along / L, 0.0, 1.0));
-            if (dist < rad * uCutOn) discard;
-          }
-        }
+        float holoKv = holoK(vCutWorld);
+        if (holoDiscard(vCutWorld, holoKv)) discard;
         vec3 v = normalize(cameraPosition - vW);
         vec3 n = normalize(vN);
         if (dot(n, v) < 0.0) n = -n;
@@ -152,6 +141,11 @@ export function trackGlassMaterial(env, tint = 0xeaf7ff, extraUniforms = {}, opt
         gl_FragColor = vec4(col / max(a, 0.001), a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        // in the cutaway: a hologram, more solid than the glass itself
+        if (holoKv > 0.02) {
+          gl_FragColor.rgb = holoColor(gl_FragColor.rgb, vCutWorld, n, v, holoKv);
+          gl_FragColor.a = max(gl_FragColor.a, 0.75 * holoKv);
+        }
       }`,
   });
   return mat;

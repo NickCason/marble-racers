@@ -421,6 +421,7 @@ export class RaceStage {
     const want = canCut && this.blocked ? 1 : 0;
     this.cutAmt += (want - this.cutAmt) * Math.min(1, dt * 5);
     CUT.uCutOn.value = this.cutAmt > 0.02 ? this.cutAmt : 0;
+    CUT.uCutT.value += dt;
     if (CUT.uCutOn.value) {
       CUT.uCutCam.value.copy(this.camera.position);
       const c = _v.set(this.focus.ball.px, this.focus.ball.py, this.focus.ball.pz);

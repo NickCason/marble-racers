@@ -7,14 +7,12 @@ import { channelGeometry, chains, thickOutline } from './trackMesh.js';
 import { trackGlassMaterial, GLASS_LAYER } from './glassPass.js';
 import { TRACK_THEMES } from './themes.js';
 import { injectCaustics } from './caustics.js';
+import { CUT, HOLO_PARS } from './holo.js';
 
 // Cutaway: track surfaces between the camera and the marbles being watched
-// fade out (screen-door dither), so the pack is never hidden behind a wall.
-export const CUT = {
-  uCutCam: { value: new THREE.Vector3() },
-  uCutTarget: { value: new THREE.Vector4(0, -999, 0, 1) },
-  uCutOn: { value: 0 }, // 0..1: eases in only while something blocks the view
-};
+// turn into a see-through hologram (render/holo.js), so the pack is never
+// hidden behind a wall.
+export { CUT };
 
 export function withCutaway(mat) {
   mat.onBeforeCompile = (sh) => {
@@ -23,30 +21,22 @@ export function withCutaway(mat) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vCutWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCutWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCutWorld;\nuniform vec3 uCutCam;\nuniform vec4 uCutTarget;\nuniform float uCutOn;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCutWorld;\n' + HOLO_PARS)
       .replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
-        if (uCutOn > 0.01) {
-          vec3 seg = uCutTarget.xyz - uCutCam;
-          float L = length(seg);
-          vec3 dir = seg / max(L, 0.001);
-          vec3 rel = vCutWorld - uCutCam;
-          float along = dot(rel, dir);
-          if (along > 0.2 && along < L - uCutTarget.w * 0.5) {
-            float dist = length(rel - dir * along);
-            float rad = mix(0.35, uCutTarget.w * 0.55 + 0.45, clamp(along / L, 0.0, 1.0));
-            float k = 1.0 - smoothstep(rad * 0.55, rad, dist);
-            float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-            // a see-through window, never a hole: some of the wall stays
-            if (k * 0.72 * uCutOn > ign) discard;
-          }
-        }`,
+        float holoKv = holoK(vCutWorld);
+        if (holoDiscard(vCutWorld, holoKv)) discard;`,
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        if (holoKv > 0.02) gl_FragColor.rgb = holoColor(gl_FragColor.rgb, vCutWorld, inverseTransformDirection(normal, viewMatrix), normalize(cameraPosition - vCutWorld), holoKv);`,
       );
     // glass marbles throw their caustics on the track
     injectCaustics(sh);
   };
-  mat.customProgramCacheKey = () => 'cutaway+caustics';
+  mat.customProgramCacheKey = () => 'holo+caustics';
   return mat;
 }
 
