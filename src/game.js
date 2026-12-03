@@ -76,13 +76,17 @@ export class Game {
   measureCover() {
     const el = this.screen;
     if (!el) return;
-    const H = innerHeight;
-    let top = H;
+    const H = innerHeight, W = innerWidth;
+    let top = H, left = W;
     for (const c of el.querySelectorAll('.sheet, .home-main, .bottom, .setup, .results-panel')) {
       const r = c.getBoundingClientRect();
-      if (r.height > 0) top = Math.min(top, r.top);
+      if (r.height <= 0) continue;
+      // a tall panel down the right side (a phone on its side) covers from
+      // the right, not from the bottom
+      if (r.left > W * 0.25 && r.height > H * 0.6) left = Math.min(left, r.left);
+      else top = Math.min(top, r.top);
     }
-    this.studio.setCover(top < H ? (H - top) / H + 0.03 : 0.08);
+    this.studio.setCover(top < H ? (H - top) / H + 0.03 : 0.08, left < W ? (W - left) / W + 0.02 : 0);
   }
 
   useStudio() {
@@ -222,7 +226,7 @@ export class Game {
       'div',
       { class: 'screen' },
       h('div', { class: 'top' }, store.state.profiles.length ? h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Back', onclick: () => this.title() }, icon('back')) : null),
-      h('div', { style: { margin: 'auto 0' } }, card),
+      h('div', { class: 'scroll entry-wrap' }, card),
     );
     this.showScreen(scr);
     setTimeout(() => input.focus(), 80);

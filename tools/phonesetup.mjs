@@ -10,9 +10,9 @@ for (const name of list) {
   if (!d) { console.log('no device', name); continue; }
   const ctx = await browser.newContext({ ...d });
   const page = await ctx.newPage();
-  await page.goto('http://localhost:5270/?shot');
+  await page.goto((process.env.URL0 || 'http://localhost:5270/') + '?shot');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('http://localhost:5270/?shot');
+  await page.goto((process.env.URL0 || 'http://localhost:5270/') + '?shot');
   await page.waitForTimeout(1200);
   await page.evaluate(async () => {
     const { game } = window.mr;

@@ -241,8 +241,12 @@ export class Studio {
 
   // frame the single marble in the part of the screen the UI leaves free:
   // `cover` = fraction of the screen height covered from the bottom
-  setCover(f) {
+  // f: fraction of the screen's height the UI covers from the bottom;
+  // side: fraction of its width covered from the right (a side panel on a
+  // phone held sideways)
+  setCover(f, side = 0) {
     this.cover = Math.max(0, Math.min(0.7, f));
+    this.coverSide = Math.max(0, Math.min(0.7, side));
     if (this.mode === 'single') this._frame();
   }
 
@@ -256,10 +260,14 @@ export class Studio {
     let hh = 1.5 / (2 * 0.62 * free);
     const aspect = this.aspect || 1.5;
     if (aspect < 1) hh = Math.max(hh, 1.5 / (2 * 0.7 * aspect));
+    // a panel down the right: the marble sits in the space left of it
+    const side = this.coverSide || 0;
+    if (side) hh = Math.max(hh, 1.5 / (2 * 0.7 * aspect * (1 - side)));
     const d = hh / tanH;
     const lookY = my - this.cover * hh * 0.98;
-    this.camWantPos.set(0, lookY + d * 0.16, d);
-    this.camWantLook.set(0, lookY, 0);
+    const lookX = side * hh * aspect;
+    this.camWantPos.set(lookX, lookY + d * 0.16, d);
+    this.camWantLook.set(lookX, lookY, 0);
   }
 
   swap(def) {

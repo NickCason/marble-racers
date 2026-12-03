@@ -45,7 +45,11 @@ html, body {
   height: 100%;
   overflow: hidden;
   background: var(--night);
-  touch-action: none;
+  /* panning must stay allowed here: touch-action combines down the tree,
+     and "none" on the page stopped every list and tab bar scrolling on
+     phones. Double-tap zoom off; no pull-to-refresh or rubber band. */
+  touch-action: manipulation;
+  overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
@@ -53,7 +57,7 @@ html, body {
   -webkit-user-select: none;
 }
 body { font-family: var(--body); color: var(--white); }
-#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: none; }
 .screen { position: absolute; inset: 0; display: flex; flex-direction: column; pointer-events: none; }
@@ -137,7 +141,10 @@ button:focus-visible, .tap:focus-visible, input:focus-visible {
 .row { display: flex; gap: 14px; align-items: center; }
 .center { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .grow { flex: 1; }
-.scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+/* scroll areas allow panning both ways and the browser locks to the swipe's
+   axis: pan-y here and pan-x on a row inside cancelled each other out */
+.scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+.entry-wrap { margin: auto 0; min-height: 0; max-height: 100%; padding: 8px 0; }
 .hide { display: none !important; }
 
 /* ---------------------------------------------------------- the logo */
@@ -167,7 +174,12 @@ button:focus-visible, .tap:focus-visible, input:focus-visible {
 
 /* ---------------------------------------------------------- title / who's racing */
 .scr-title .hero { flex: 1; display: grid; place-items: center; padding-top: var(--safe-t); }
-.racers { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 22px; }
+/* racer cards: one row, swipe it when there are more than fit (auto
+   margins centre a short row without clipping a long one) */
+.racers { display: flex; flex-wrap: nowrap; gap: 18px 22px; overflow-x: auto; max-width: 100%; padding: 4px 8px 12px; pointer-events: auto; touch-action: pan-x pan-y; }
+.racers > :first-child { margin-left: auto; }
+.racers > :last-child { margin-right: auto; }
+.racer-card { flex: none; }
 .racer-card {
   width: 9.2rem;
   min-height: 11rem;
@@ -310,7 +322,7 @@ button:focus-visible, .tap:focus-visible, input:focus-visible {
 .bag-item.add .plus { font-family: var(--display); font-size: 2.6rem; line-height: 1; }
 
 /* workshop */
-.tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; touch-action: pan-x; }
+.tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; touch-action: pan-x pan-y; pointer-events: auto; }
 .tabs button { flex: none; min-height: 46px; padding: 0.2em 1em 0.1em; border-radius: 999px; border: 0; font: 800 1rem var(--body); background: var(--night-2); color: var(--white); cursor: pointer; }
 .tabs button.on { background: var(--gate); color: var(--ink); }
 .styles-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); gap: 10px; }
@@ -323,7 +335,8 @@ button:focus-visible, .tap:focus-visible, input:focus-visible {
 .colorrow .swatch { width: 44px; height: 44px; }
 .slider { display: grid; grid-template-columns: 7rem 1fr; gap: 12px; align-items: center; }
 .slider .lab { font-weight: 800; }
-input[type='range'] { width: 100%; height: 44px; accent-color: var(--gate); touch-action: pan-x; }
+/* a slider drags sideways; a swipe up or down that starts on it scrolls */
+input[type='range'] { width: 100%; height: 44px; accent-color: var(--gate); touch-action: pan-y; }
 .seg { display: flex; gap: 8px; flex-wrap: wrap; }
 .seg button { min-height: 50px; padding: 0.2em 1em 0.1em; border-radius: 14px; border: 0; background: var(--night-2); color: var(--white); font: 800 1.05rem var(--body); cursor: pointer; }
 .seg button.on { background: var(--cyan); color: var(--ink); }
@@ -349,7 +362,8 @@ input[type='range'] { width: 100%; height: 44px; accent-color: var(--gate); touc
 /* the panels scroll when they don't fit (phones on their side especially),
    and Race! is always in view: a bar at the bottom of a tall narrow screen,
    a button in the title bar of a short one */
-.setup { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain; pointer-events: auto; }
+.setup { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; overscroll-behavior: contain; pointer-events: auto; }
+@media (max-width: 760px) { .setup .track-pick { max-height: none; } }
 .track-pick { max-height: 30vh; }
 .race-dock, .race-top { display: none; }
 @media (max-width: 760px) and (min-height: 561px) {
@@ -574,3 +588,31 @@ input[type='range'] { width: 100%; height: 44px; accent-color: var(--gate); touc
 @keyframes prizein { from { transform: scale(0.6) rotate(-4deg); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes prizebob { 50% { transform: translateY(-4px) scale(1.02); } }
 @media (max-width: 600px) { .prize .prize-chips .chip:nth-child(n+4) { display: none; } .prize .t { font-size: 1.7rem; } }
+
+/* ---------------------------------------------------------- last: overrides for phones on their side */
+/* phones on their side (short screens) */
+@media (max-height: 560px) {
+  .ws-stats { display: none; }
+  .ws-body { min-height: 0; }
+  .name-entry { gap: 8px; padding: 12px 16px; }
+  .name-entry h2 { font-size: 1.4rem; }
+  .name-entry input { font-size: 1.8rem; }
+  .scr-title .logo .l1 { font-size: 2.6rem; }
+  .scr-title .logo .l2 { font-size: 2rem; }
+  .racer-card .chip { --s: 3.6rem; }
+  /* home: the three tiles in one compact row */
+  .home-main { grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
+  .home-main .tile.race { grid-column: auto; }
+  .tile { min-height: 5.6rem; padding: 12px 14px 10px; }
+  .tile.race { min-height: 6.6rem; }
+  .tile .t { font-size: 1.6rem; }
+  .tile.race .t { font-size: 2.4rem; }
+  .tile svg.deco { width: 2.2rem; height: 2.2rem; }
+}
+@media (max-height: 560px) and (max-width: 700px) {
+  .tile:not(.race) svg.deco { display: none; }
+}
+@media (max-height: 560px) and (min-aspect-ratio: 4/3) {
+  /* the workshop's sheet becomes a panel down the right; the marble stays big on the left */
+  .ws.sheet { position: absolute; right: 0; top: calc(66px + var(--safe-t)); bottom: 0; width: min(60%, 560px); max-height: none; margin: 0; border-radius: var(--r-big) 0 0 0; padding-bottom: calc(10px + var(--safe-b)); }
+}
