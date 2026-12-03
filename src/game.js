@@ -469,7 +469,7 @@ export class Game {
     };
     const n = h('div', { class: 'n' });
     const picked = h('div', { class: 'picked' });
-    const tracks = h('div', { class: 'track-pick scroll', style: { maxHeight: '30vh' } });
+    const tracks = h('div', { class: 'track-pick scroll' });
     const drawCount = () => {
       n.textContent = String(count);
     };
@@ -547,7 +547,15 @@ export class Game {
     const scr = h(
       'div',
       { class: 'screen' },
-      h('div', { class: 'top' }, h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Home', onclick: () => this.home() }, icon('back')), h('h2', { class: 'shadowtext' }, 'Race day')),
+      h(
+        'div',
+        { class: 'top' },
+        h('button', { class: 'iconbtn plastic white tap', 'aria-label': 'Home', onclick: () => this.home() }, icon('back')),
+        h('h2', { class: 'shadowtext' }, 'Race day'),
+        h('div', { class: 'grow' }),
+        // short screens (a phone on its side): Race! up here, always in view
+        h('button', { class: 'btn plastic yellow tap race-top', onclick: go }, 'Race!', icon('flag')),
+      ),
       h(
         'div',
         { class: 'setup' },

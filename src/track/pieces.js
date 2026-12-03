@@ -168,6 +168,7 @@ export class Gate {
     this.height = height;
     this.open = 0; // 0 closed .. 1 fully down
     this.opening = false;
+    this.closing = false; // rising back up (a regroup pen's doors, on red)
     this.index = -1;
     this.s0 = 0;
     this.len = 0;
@@ -193,14 +194,18 @@ export class Gate {
     if (this.opening && this.open < 1) {
       this.open = Math.min(1, this.open + dt / 0.22);
       this._place();
+    } else if (this.closing && this.open > 0) {
+      this.open = Math.max(0, this.open - dt / 0.45);
+      this._place();
+      if (this.open <= 0) this.closing = false;
     }
   }
   collide(b, world) {
-    if (this.open >= 1) return;
-    const vdown = this.opening && this.open < 1 ? -(this.height + 0.3) / 0.22 : 0;
+    if (this.open >= 1 && !this.closing) return;
+    const vmove = this.opening && this.open < 1 ? -(this.height + 0.3) / 0.22 : this.closing ? (this.height + 0.3) / 0.45 : 0;
     const V = this.V;
     boxContact(b, world, this.C, this.U, this.V, this.W, this.width / 2, this.height / 2, 0.06, 6, 0.5,
-      vdown ? () => [V[0] * vdown, V[1] * vdown, V[2] * vdown] : null);
+      vmove ? () => [V[0] * vmove, V[1] * vmove, V[2] * vmove] : null);
   }
   progress() {
     return -1;

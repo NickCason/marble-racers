@@ -43,5 +43,7 @@ for (let i = 0; i < n; i++) {
   const sameOrder = lapOrder.join(',') === relaunchOrder.join(',');
   const firstRelaunch = events.find((e) => e.startsWith('relaunch'));
   const holds = events.filter((e) => e.startsWith('hold:red')).length;
+  const where = race.events.filter((e) => e.type === 'rescue').map((e) => { const p = track.route[track.pieceIndexAt(e.at)]; return `${e.why}:${p.type}/${p.kind}`; });
+  if (process.env.V) console.log('   rescues:', where.join(' | '));
   console.log(`${seed} fin=${fin}/12 resc=${resc} lap1 lead=${(lap1[0] || 0).toFixed(1)}s win=${race.winnerTime.toFixed(1)}s order kept=${sameOrder} (${lapOrder.length}/${relaunchOrder.length}) firstRelaunch=${firstRelaunch} reds=${holds} lift=${track.lift.length.toFixed(0)}`);
 }

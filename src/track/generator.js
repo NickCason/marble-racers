@@ -630,10 +630,9 @@ class Generator {
     });
   }
 
-  // ---- the regroup: a wide pen with a gate under a traffic light. The
-  // leaders wait at the red light until the pack has caught up (or the wait
-  // gets long), then everyone restarts side by side: the gaps are gone and
-  // the race is wide open again. The Race runs the light (race.js _hold).
+  // ---- the red light: a wide pen with doors under a traffic light that
+  // runs on its own clock. Whoever arrives on red waits; on green the doors
+  // drop one at a time in a random order. The Race runs it (race.js _hold).
   f_regroup() {
     return this.attempt(() => {
       const step = this.begin('regroup');
@@ -668,7 +667,8 @@ class Generator {
         gates.push(g);
         step.extras.push(g);
       }
-      step.hold = { gates, pen, gateLocal, maxWait: 9 };
+      // its light runs on its own clock (race.js _hold)
+      step.hold = { gates, pen, gateLocal, red: this.rng.float(5, 7), green: this.rng.float(3.5, 5), offset: this.rng.float(0, 12) };
       return step;
     });
   }
@@ -1056,7 +1056,7 @@ class Generator {
       if (step.bowl) track.bowl = step.bowl;
       if (step.hold) {
         const H = step.hold;
-        track.holds.push({ gates: H.gates, s0: H.pen.s0 - 5, sGate: H.pen.s0 + H.gateLocal, maxWait: H.maxWait, t0: null, amber: null, release: null, done: false, lap: null });
+        track.holds.push({ gates: H.gates, s0: H.pen.s0 - 5, sGate: H.pen.s0 + H.gateLocal, red: H.red, green: H.green, amberT: 1.3, offset: H.offset, light: null, release: null, caught: false, waiting: 0 });
       }
       if (step.pole) track.supports.push({ type: 'pole', ...step.pole });
     }

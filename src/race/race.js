@@ -180,6 +180,7 @@ export class Race {
     }
     const tr = this.track;
     const route = tr.route;
+    for (const r of this.racers) r.held = false;
     for (const H of tr.holds) this._hold(H);
     this._lift(dt);
     for (const r of this.racers) {
@@ -264,82 +265,84 @@ export class Race {
     if (this.t > this.maxTime || (this.finishers > 0 && this.t - this.winnerTime > this.afterWinner)) this._end();
   }
 
-  // A regroup pen: red while the leaders wait for the pack, amber once
-  // everyone still racing is in (or the wait has gone on long enough), then
-  // its doors drop one at a time in a random order.
+  // The red light runs on its own clock - red, amber, green, round and round
+  // from the moment the race starts - and never looks at where the marbles
+  // are: whoever arrives on red waits, whoever arrives on green goes
+  // straight through. (It used to hold the leaders until the field caught
+  // up, which is rubber banding.) On green the pen's doors drop one at a
+  // time in a random order; on red each goes back up once nobody's on it.
   _hold(H) {
-    if (H.done) {
-      // more laps: put the doors back up once everyone on this pen's lap is
-      // past it (a straggler behind must not meet a closed pen alone) and
-      // nobody is near it
-      const past = (r) => r.finished || r.lap > H.lap || r.lapping || r.ride || r.s > H.sGate + 4;
-      const near = (r) => !r.finished && !r.lapping && !r.ride && r.s >= H.s0 - 6 && r.s <= H.sGate + 4;
-      if (this.laps > 1 && H.lap + 1 < this.laps && this.racers.every(past) && !this.racers.some(near)) {
-        H.done = false;
-        H.t0 = H.amber = H.release = null;
-        H.lap = null;
-        for (const g of H.gates) {
-          g.opening = false;
-          g.open = 0;
-          g._place();
-          g.light = 'off';
-        }
-      }
-      return;
-    }
+    const T = H.red + H.amberT + H.green;
+    const ph = (((this.t + H.offset) % T) + T) % T;
+    const light = ph < H.red ? 'red' : ph < H.red + H.amberT ? 'amber' : 'green';
     const gates = H.gates;
-    let inside = 0, active = 0;
-    for (const r of this.racers) {
-      r.held = false;
-      if (r.finished || r.lapping || r.ride) continue;
-      if (H.lap !== null && r.lap !== H.lap) continue;
-      active++;
-      if (r.s >= H.s0 && r.s <= H.sGate + 1) {
-        inside++;
-        if (!H.release) r.held = true;
-      } else if (!H.release && r.s > H.sGate + 1 && !r.escaped) {
-        // got past a closed door (tests count these)
-        r.escaped = true;
-        H.escaped = (H.escaped || 0) + 1;
+    if (light !== H.light) {
+      H.light = light;
+      if (light === 'green') {
+        const order = gates.slice();
+        for (let i = order.length - 1; i > 0; i--) {
+          const j = Math.floor(this.rand() * (i + 1));
+          [order[i], order[j]] = [order[j], order[i]];
+        }
+        H.release = order.map((gate, i) => ({ gate, at: this.t + i * 0.45 }));
+        if (H.waiting > 0) this.emit('hold', { phase: 'green', hold: H, waiting: H.waiting });
+        H.caught = false;
+      } else {
+        H.release = null;
+        for (const g of gates) g.light = light;
+        if (light === 'amber' && H.waiting > 0) this.emit('hold', { phase: 'amber', hold: H });
       }
     }
     if (H.release) {
-      // doors drop on their turn
-      let open = 0;
       for (const d of H.release) {
         if (!d.gate.opening && this.t >= d.at) {
           d.gate.opening = true;
+          d.gate.closing = false;
           d.gate.light = 'green';
-          this.emit('hold', { phase: open === 0 && d === H.release[0] ? 'green' : 'door', door: d.gate, hold: H });
         }
-        if (d.gate.opening) open++;
       }
-      // the last door down: the pen is just track again
-      if (open === H.release.length && this.t >= H.release[H.release.length - 1].at + 1) H.done = true;
-      return;
+    } else {
+      // back up, each door as soon as no marble is over it
+      for (const g of gates) {
+        if (g.open > 0 && !g.closing && this._doorClear(g)) {
+          g.opening = false;
+          g.closing = true;
+        }
+      }
     }
-    if (!inside) return;
-    if (H.t0 === null) {
-      H.t0 = this.t;
-      H.lap = this.racers.filter((r) => r.held).reduce((m, r) => Math.max(m, r.lap), 0);
-      for (const g of gates) g.light = 'red';
+    // who's waiting
+    let waiting = 0;
+    for (const r of this.racers) {
+      if (r.finished || r.lapping || r.ride) continue;
+      if (light !== 'green' && r.s >= H.s0 && r.s <= H.sGate + 1) {
+        r.held = true;
+        waiting++;
+      }
+    }
+    H.waiting = waiting;
+    // the first marble caught at this red
+    if (waiting > 0 && !H.caught && light !== 'green') {
+      H.caught = true;
       this.emit('hold', { phase: 'red', hold: H });
     }
-    const waited = this.t - H.t0;
-    if (H.amber === null && (inside >= active || waited >= H.maxWait)) {
-      H.amber = this.t;
-      for (const g of gates) g.light = 'amber';
-      this.emit('hold', { phase: 'amber', inside, active, hold: H });
+  }
+
+  // is the space a door rises into free of marbles?
+  _doorClear(g) {
+    const f = g.f;
+    for (const r of this.racers) {
+      const b = r.ball;
+      if (b.frozen) continue;
+      const dx = b.px - f.px, dy = b.py - f.py, dz = b.pz - f.pz;
+      const along = dx * f.tx + dy * f.ty + dz * f.tz;
+      const lat = dx * f.nx + dy * f.ny + dz * f.nz;
+      const up = dx * f.bx + dy * f.by + dz * f.bz;
+      // over it now, or rolling onto it before it's up (it would launch them)
+      const vAlong = b.vx * f.tx + b.vy * f.ty + b.vz * f.tz;
+      const reach = b.r + 0.3 + Math.max(0, vAlong) * 0.6;
+      if (along < b.r + 0.3 && along > -reach && Math.abs(lat) < g.width / 2 + b.r && up < g.height + b.r) return false;
     }
-    if (H.amber !== null && this.t - H.amber >= 1.4) {
-      const order = gates.slice();
-      for (let i = order.length - 1; i > 0; i--) {
-        const j = Math.floor(this.rand() * (i + 1));
-        [order[i], order[j]] = [order[j], order[i]];
-      }
-      H.release = order.map((gate, i) => ({ gate, at: this.t + i * 0.9 }));
-      for (const r of this.racers) r.held = false;
-    }
+    return true;
   }
 
   // The cup and the lap lift. A marble in the cup drops into the drain when

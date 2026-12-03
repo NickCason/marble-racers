@@ -248,24 +248,31 @@ export class RaceStage {
         g.announcer.say(final ? 'Final lap! Here we go!' : `Lap ${e.lap + 1}!`, 2);
       }
     } else if (e.type === 'hold') {
-      // the regroup pen's light
+      // the red light: the broadcast follows it when the watched marble is
+      // the one caught
       if (e.phase === 'red') {
-        this.hud.callout('Red light!', true);
-        g.sound.beep(false);
-        g.announcer.say('Red light! Everybody wait for the others!', 2);
-        this.director.pen = e.hold;
-        this.penUntil = Infinity;
+        if (this.focus && this.focus.held) {
+          this.hud.callout('Red light!', true);
+          g.sound.beep(false);
+          g.announcer.say(`Red light! ${this.focus.name} has to wait.`, 1);
+          this.director.pen = e.hold;
+          this.penUntil = Infinity;
+          this.penFocus = true;
+        }
       } else if (e.phase === 'amber') {
-        this.hud.callout('Get ready…', true);
-        g.sound.beep(false);
+        if (this.penFocus) {
+          this.hud.callout('Get ready…', true);
+          g.sound.beep(false);
+        }
       } else if (e.phase === 'green') {
-        this.hud.callout('<b>GREEN!</b>', true);
-        g.sound.beep(true);
-        g.sound.cheer(0.7, 2);
-        g.announcer.say('Green light! Which door is first? Go, go, go!', 2);
-        this.penUntil = this.race.t + 2.8;
-      } else if (e.phase === 'door') {
-        g.sound.beep(true);
+        if (this.penFocus) {
+          this.hud.callout('<b>GREEN!</b>', true);
+          g.sound.beep(true);
+          g.sound.cheer(0.6, 1.6);
+          g.announcer.say('Green light! Which door is first?', 1);
+          this.penUntil = this.race.t + 2.8;
+          this.penFocus = false;
+        }
       }
     } else if (e.type === 'done') {
       this.phase = 'done';

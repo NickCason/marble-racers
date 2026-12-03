@@ -37,17 +37,30 @@ try {
   await page.evaluate(() => { window.mr.game.raceStage.speed = 2; });
   const wait = async (phase, ms) => page.waitForFunction((ph) => window.mr.game.raceStage.race.events.some((e) => e.type === 'hold' && e.phase === ph), phase, { timeout: ms, polling: 100 });
   await wait('red', 120000);
-  await page.evaluate(() => { window.mr.game.raceStage.speed = 1; });
-  await page.waitForTimeout(2200);
+  await page.evaluate(() => {
+    const s = window.mr.game.raceStage;
+    s.speed = 1;
+    // watch a marble that's waiting (the broadcast follows the watched one)
+    const H = s.track.holds[0];
+    const held = s.race.racers.find((r) => r.held);
+    if (held && s.focus !== held) {
+      s.focusOn(held, true);
+      s.director.pen = H;
+      s.penUntil = Infinity;
+      s.penFocus = true;
+    }
+  });
+  await page.waitForTimeout(1500);
   await shot('1-red');
-  await wait('amber', 30000);
-  await page.waitForTimeout(500);
-  await shot('2-amber');
-  await wait('green', 10000);
-  await page.waitForTimeout(450);
-  await shot('3-green');
-  await page.waitForTimeout(1700);
-  await shot('4-go');
+  await page.waitForFunction(() => window.mr.game.raceStage.track.holds[0].light === 'green', null, { timeout: 20000, polling: 50 });
+  await page.waitForTimeout(700);
+  await shot('2-green');
+  await page.waitForFunction(() => window.mr.game.raceStage.track.holds[0].light === 'red', null, { timeout: 20000, polling: 50 });
+  await page.evaluate(() => { const s = window.mr.game.raceStage; s.director.pen = s.track.holds[0]; s.penUntil = Infinity; });
+  await page.waitForTimeout(1500);
+  await shot('3-red-again');
+  const info = await page.evaluate(() => { const H = window.mr.game.raceStage.track.holds[0]; return `cycle red=${H.red.toFixed(1)} green=${H.green.toFixed(1)} doors=${H.gates.map((g) => g.open.toFixed(2)).join(',')} waiting=${H.waiting}`; });
+  console.log(info);
 } catch (e) {
   console.log('ERR', e.message);
 }
