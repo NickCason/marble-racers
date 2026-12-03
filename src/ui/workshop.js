@@ -18,6 +18,7 @@ import { CATEGORIES, SKINS, SKIN_ORDER, PATTERN_MENU, INTERIOR_MENU, GRADIENT_KI
 import { marbleName } from '../names/marbleNames.js';
 import { marbleStats, MATERIALS, SIZES } from '../marbles/physics.js';
 import { RNG } from '../rng.js';
+import { MARBLE_SIDE } from '../materials/matrix.js';
 
 const STAT_LABELS = [['speed', 'Speed'], ['grip', 'Grip'], ['bounce', 'Bounce'], ['weight', 'Weight'], ['size', 'Size']];
 
@@ -408,5 +409,5 @@ function patSlotsUsed(id) {
 }
 
 function matNote(k) {
-  return { glass: 'all-rounder', crystal: 'smooth', steel: 'heavy', rubber: 'bouncy', wood: 'light', stone: 'solid', shell: 'hollow', brick: 'rattly', soccer: 'hollow, lively', basketball: 'big bounce', tennis: 'fuzzy grip', baseball: 'hard', billiard: 'slick', golf: 'zippy', volleyball: 'floaty', bowling: 'very heavy', beach: 'super light' }[k] || '';
+  return MARBLE_SIDE[k]?.note || '';
 }

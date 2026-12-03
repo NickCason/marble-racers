@@ -19,6 +19,7 @@ import { GlassPass } from '../render/glassPass.js';
 import { updateCaustics } from '../render/caustics.js';
 import { Post } from '../render/post.js';
 import { Workshop, BOWL } from '../render/workshop.js';
+import { toneOf } from '../materials/matrix.js';
 
 export class Studio {
   constructor(app) {
@@ -401,7 +402,13 @@ export class Studio {
         cf.mesh.instanceMatrix.needsUpdate = true;
       }
     }
-    for (const v of this.views) v.tick(t, 4);
+    // what each marble sees below it: the walnut platter, or a maple stand
+    toneOf(this.mode === 'ring' ? 'walnut' : 'maple', null, 0, _tone);
+    const lit = (this.lampV ?? 1) * 0.55;
+    for (const v of this.views) {
+      v.tick(t, 4);
+      v.setGround(_tone[0] * lit, _tone[1] * lit, _tone[2] * lit, this.mode === 'ring' ? 0.85 : 0.6, 0, 1, 0, 1);
+    }
     this._caustics();
     // camera ease
     const k = 1 - Math.exp(-dt * 4);
@@ -491,6 +498,7 @@ export class Studio {
 }
 
 const _v = new THREE.Vector3();
+const _tone = [0, 0, 0];
 const _one = new THREE.Vector3(1, 1, 1);
 const _Y = new THREE.Vector3(0, 1, 0);
 const _qid = new THREE.Quaternion();

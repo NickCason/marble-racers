@@ -155,7 +155,20 @@ vec3 toSRGB(vec3 c) {
   return mix(pow(c, vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));
 }
 
-vec3 env(vec3 d, float lod) { return textureLod(uEnv, d, lod).rgb * uEnvI; }
+// the surface the marble is on (materials/matrix.js): what it sees below
+// itself - in its reflection and in the light bouncing up at it - is the
+// track it rolls on, not the far-off ground. rgb: that surface, lit;
+// a: how much (0 in the air); uGroundN: its normal
+uniform vec4 uGround;
+uniform vec3 uGroundN;
+vec3 env(vec3 d, float lod) {
+  vec3 e = textureLod(uEnv, d, lod).rgb * uEnvI;
+  if (uGround.a > 0.001) {
+    float below = smoothstep(0.2, -0.6, dot(d, uGroundN)) * uGround.a;
+    e = mix(e, uGround.rgb, below);
+  }
+  return e;
+}
 vec3 pal(float i) { return uC[int(clamp(i, 0.0, 5.0) + 0.5)]; }
 
 // ------------------------------------------------------------ gradient

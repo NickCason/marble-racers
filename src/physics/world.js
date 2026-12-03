@@ -13,6 +13,8 @@
 // Everything a ball "is" (radius, mass, how hollow, bounce, grip, rolling
 // drag, bumpiness) lives on the Ball, so marble types are just numbers.
 
+import { TAG_PHYSICS } from '../materials/matrix.js';
+
 export const GRAVITY = 14;
 
 export class Ball {
@@ -172,6 +174,13 @@ export class World {
   // Add a contact (called by pieces). eMul/muMul scale the ball's own bounce
   // and grip (1 = an ordinary track surface).
   contact(a, nx, ny, nz, depth, vsx, vsy, vsz, kind = 1, eMul = 1, muMul = 1, crrMul = 1) {
+    // the surface's own grip, bounce and drag (materials/matrix.js)
+    const sp = TAG_PHYSICS[kind];
+    if (sp) {
+      eMul *= sp.e;
+      muMul *= sp.mu;
+      crrMul *= sp.crr;
+    }
     if (this.nContacts >= this.contacts.length) {
       for (let i = 0; i < 128; i++) this.contacts.push(new Contact());
     }

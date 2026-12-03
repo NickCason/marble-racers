@@ -155,6 +155,8 @@ export function marbleMaterial(def, env) {
       uSeed: { value: 0 },
       uTime: { value: 0 },
       uLight: { value: 1 },
+      uGround: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uGroundN: { value: new THREE.Vector3(0, 1, 0) },
       uSteps: { value: 32 },
       uBg: GLASS_U.uBg,
       uBgOn: GLASS_U.uBgOn,
@@ -305,6 +307,20 @@ export class MarbleView {
     _qb.set(b.qx, b.qy, b.qz, b.qw);
     if (_qa.dot(_qb) < 0) _qb.set(-b.qx, -b.qy, -b.qz, -b.qw);
     this.mesh.quaternion.slerpQuaternions(_qa, _qb, a);
+  }
+
+  // what's under it (the ground term in marbleShader.js), easing toward the
+  // new surface by k, so crossing from one piece to the next doesn't pop
+  setGround(r, g, b, a, nx = 0, ny = 1, nz = 0, k = 1) {
+    if (this.voxel) return;
+    const u = this.mat.uniforms;
+    if (!u.uGround) return;
+    const G = u.uGround.value;
+    G.x += (r - G.x) * k;
+    G.y += (g - G.y) * k;
+    G.z += (b - G.z) * k;
+    G.w += (a - G.w) * k;
+    u.uGroundN.value.set(nx, ny, nz);
   }
 
   tick(t, camDist = 10) {

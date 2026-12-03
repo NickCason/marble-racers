@@ -14,6 +14,7 @@ import { TrackBuild } from '../render/trackBuild.js';
 import { updateCaustics, clearCaustics, withCaustics } from '../render/caustics.js';
 import { RescueDrones } from '../render/drone.js';
 import { Soot } from '../render/soot.js';
+import { MARBLE_SIDE, SURFACES, surfaceOf, toneOf } from '../materials/matrix.js';
 import { Post } from '../render/post.js';
 import { GlassPass } from '../render/glassPass.js';
 import { MarbleView } from '../render/marbleView.js';
@@ -104,12 +105,9 @@ export class RaceStage {
         if (kind === 4) return 'glass';
         if (kind === 3) return 'metal';
         if (piece.profile && piece.profile.kind === 'rails') return 'metal';
-        const wood = this.theme.surfaces ? 'wood' : 'plastic';
-        if (piece.type === 'channel' || piece.type === 'revolution') {
-          const look = this.trackView.styleOf(piece);
-          return look === 'glass' ? 'glass' : look === 'metal' ? 'metal' : wood;
-        }
-        return wood;
+        // the surface as the ear meets it (materials/matrix.js): its bed
+        const look = piece.type === 'channel' || piece.type === 'revolution' ? this.trackView.styleOf(piece) : 'plastic';
+        return SURFACES[surfaceOf(look, this.theme, piece.color ?? 0)].bed;
       },
     };
     this.director = new Director(this.camera, app.canvas, this.track, this.world);
@@ -473,12 +471,14 @@ export class RaceStage {
     // marbles on screen
     const alpha = this.world.dt > 0 ? Math.min(1, this.acc / this.world.dt) : 1;
     const cam = this.camera.position;
+    const gk = 1 - Math.exp(-dt * 12);
     for (const v of this.views) {
       const r = v.racer;
       if (r.rescue) {
         v.object.position.set(r.ball.px, r.ball.py, r.ball.pz);
       } else v.fromBall(r.ball, alpha);
       v.tick(this.world.t, cam.distanceTo(v.object.position));
+      this._ground(v, r, gk);
       // on the lap lift: each marble rides its own little section
       if (r.ride || v.cart) {
         if (!v.cart) v.cart = this._cart(r);
@@ -651,6 +651,27 @@ export class RaceStage {
 
   // the rolling beds: each marble near the camera rolls on plastic, glass or
   // metal, brighter for hard marbles, duller for soft ones
+  // the ground term (marbleShader.js): a marble on the track sees the
+  // surface it's on below it, lit by the sun and the sky; in the air, the
+  // world again
+  _ground(v, r, k) {
+    const b = r.ball;
+    const piece = b.inContact && !r.rescue ? this.track.route[r.piece] : null;
+    if (!piece) {
+      v.setGround(0, 0, 0, 0, 0, 1, 0, k * 0.5);
+      return;
+    }
+    const look = piece.type === 'channel' || piece.type === 'revolution' ? this.trackView.styleOf(piece) : 'plastic';
+    const ci = piece.color ?? 0;
+    const surf = surfaceOf(look, this.theme, ci);
+    const S = SURFACES[surf];
+    const t = toneOf(surf, this.theme, ci, _tone);
+    const cfg = this.env.cfg, sd = this.env.sunDir;
+    const ndl = Math.max(0.15, b.gnx * sd.x + b.gny * sd.y + b.gnz * sd.z);
+    const lit = (cfg.sunI * 0.3 * ndl * (v.light ?? 1) + cfg.hemiI * 0.32) * 0.9;
+    v.setGround(t[0] * lit, t[1] * lit, t[2] * lit, 0.9 * (1 - S.clear * 0.85), b.gnx, b.gny, b.gnz, k);
+  }
+
   // the wind and friction layers (audio.js): every marble near the camera,
   // touching or flying, how fast, and how much it slides rather than rolls
   _rollSound() {
@@ -675,7 +696,7 @@ export class RaceStage {
         slip = Math.hypot(cx - dn * nx, cy - dn * ny, cz - dn * nz);
       }
       const piece = this.track.route[r.piece];
-      samples.push({ near, speed: r.speed, contact, slip, surface: piece ? this.soundInfo.surface(piece, piece.tag || 1) : 'plastic', bright: BRIGHT[this.soundInfo.mat(b)] || 1 });
+      samples.push({ near, speed: r.speed, contact, slip, surface: piece ? this.soundInfo.surface(piece, piece.tag || 1) : 'plastic', bright: MARBLE_SIDE[this.soundInfo.mat(b)]?.bright ?? 1 });
     }
     this.game.sound.layers(samples);
   }
@@ -816,8 +837,8 @@ function escapeHtml(s) {
 
 const _v = new THREE.Vector3();
 // how bright each material rolls
-const BRIGHT = { steel: 1.3, crystal: 1.15, glass: 1.05, stone: 0.9, brick: 0.95, shell: 0.85, wood: 0.7, rubber: 0.5, soccer: 0.55, basketball: 0.6, tennis: 0.35, baseball: 0.8, billiard: 1.25, golf: 1.05, volleyball: 0.55, bowling: 1.15, beach: 0.4 };
 const _w = new THREE.Vector3();
+const _tone = [0, 0, 0];
 const _c = new THREE.Vector3();
 const _probe = { px: 0, py: 0, pz: 0, r: 0.18, id: -55 };
 const _bprobe = { px: 0, py: 0, pz: 0, r: 0.1, id: -56 };

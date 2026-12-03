@@ -141,6 +141,9 @@ const VOICES = {
 // plinko pegs: a pentatonic xylophone (C6 upward), one voice per note
 const PEG_NOTES = [1047, 1175, 1319, 1568, 1760, 2093, 2349, 2637];
 
+// every voice there is (the material matrix test checks each knock is one)
+export const VOICE_NAMES = Object.keys(VOICES);
+
 export function buildVoices(ctx) {
   const sr = ctx.sampleRate;
   const make = (fn, k) => {

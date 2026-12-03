@@ -7,6 +7,8 @@ if (qs.has('showroom')) {
   import('./showroom.js').then((m) => m.showroom(qs));
 } else if (qs.has('dev')) {
   import('./devRace.js').then((m) => m.raceView(qs));
+} else if (qs.has('matrix')) {
+  import('./devMatrix.js').then((m) => m.matrixLab(qs));
 } else {
   const app = new App(document.getElementById('view'), document.getElementById('ui'));
   const game = new Game(app);
