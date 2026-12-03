@@ -166,6 +166,7 @@ export class Soot {
         const last = this.lastPuff.get(b) ?? -9;
         if (this.t - last > 0.05) {
           this.lastPuff.set(b, this.t);
+          if (this.onPuff) this.onPuff(b, kicked);
           this._cloud(b.px - b.vx * 0.04, b.py - b.r * 0.5, b.pz - b.vz * 0.04, b.vx * 0.25 + (Math.random() - 0.5) * 0.5, 0.6 + sp * 0.06, b.vz * 0.25 + (Math.random() - 0.5) * 0.5, 0.7 + Math.min(0.9, sp * 0.08));
         }
       }

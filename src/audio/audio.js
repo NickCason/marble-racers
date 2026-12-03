@@ -1,10 +1,29 @@
-// Sound, all synthesised (no files). Every knock in the race is heard for
-// what it is - the marble's material, what it hit (the track's plastic,
-// glass or metal, a bumper, a peg, a wrecking ball...) - from voices built
-// once (audio/sfx.js), panned and faded by where it is from the camera.
-// Rolling is three beds - plastic rumble, glass hiss, metal sing - mixed
-// from the marbles near the camera. Plus the countdown, the crowd, the
-// fanfare and the announcer (the browser's own speech voice).
+// Sound, all synthesised (no files), in four layers:
+//
+//   wind      air rushing past every marble near the camera: louder the
+//             faster it goes, and louder still in the air, where all of it
+//             is in the wind (layers(), from the race's samples)
+//   friction  wherever a marble touches a surface: a rolling rumble in that
+//             surface's own voice - plastic, glass, metal, wood - and a
+//             scrape when it slides instead of rolling
+//   contact   every knock heard for what it is: marble on marble (both
+//             ring, in their own materials), marble on track (impacts())
+//   special   anything can claim a knock and sound it its own way: pieces
+//             with impactSound(), and rules registered with
+//             registerImpact() (bumpers boing, pegs play notes, the slime
+//             blorps, wrecking balls bong...)
+//
+// Knock voices are built once (audio/sfx.js), panned and faded by where
+// they are from the camera. Plus the countdown, the crowd, the fanfare and
+// the announcer (the browser's own speech voice).
+
+// special impacts: [{ name, test(hit, info), play(sound, hit, c, info) }],
+// tried in order before the plain knock. c: {L (loudness), pan, mA (the
+// marble's voice), sizeRate, jit}
+export const IMPACT_RULES = [];
+export function registerImpact(rule) {
+  IMPACT_RULES.push(rule);
+}
 
 import { buildVoices, MATERIAL_VOICE } from './sfx.js';
 
@@ -66,7 +85,12 @@ export class Sound {
         plastic: this._bed(260, 1.1, 'bandpass'),
         glass: this._bed(1900, 1.8, 'bandpass'),
         metal: this._bed(3300, 4, 'bandpass'),
+        wood: this._bed(420, 1.4, 'bandpass'),
       };
+      // sliding instead of rolling: a dry scrape
+      this.scrape = this._bed(2600, 0.9, 'bandpass');
+      // the wind past the marbles: soft, airy, rising with speed
+      this.windBed = this._bed(520, 0.6, 'bandpass');
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
@@ -146,17 +170,22 @@ export class Sound {
       const jit = 0.94 + Math.random() * 0.12;
       // bigger marbles ring lower
       const sizeRate = Math.pow(0.5 / a.r, 0.35) * jit;
-      if (e.kind === 12) {
-        // splashing into slime: a deep blorp, bigger marbles lower
-        this.play('blorp', L * 1.3, sizeRate * 0.8, c.pan);
-        continue;
+      c.L = L;
+      c.jit = jit;
+      c.sizeRate = sizeRate;
+      // special: the piece's own sound, then the registered rules
+      const p0 = e.piece;
+      if (p0 && p0.impactSound && p0.impactSound(this, e, c, info) !== false) continue;
+      let claimed = false;
+      for (const rule of IMPACT_RULES) {
+        if (rule.test(e, info)) {
+          if (e.b) this.lastByBall.set(e.b.id, now);
+          rule.play(this, e, c, info);
+          claimed = true;
+          break;
+        }
       }
-      if (e.b && info.goo && (info.goo(a) || info.goo(e.b))) {
-        // knocking together inside the slime: a soft, smothered thud
-        this.lastByBall.set(e.b.id, now);
-        this.play('whap', L * 0.45, jit * 1.5, c.pan);
-        continue;
-      }
+      if (claimed) continue;
       if (e.b) {
         // marble on marble: both ring, a soft one damps a hard one
         const mB = MATERIAL_VOICE[info.mat(e.b)] || MATERIAL_VOICE.glass;
@@ -165,52 +194,84 @@ export class Sound {
         this.play(mB.voice, L * 0.8 * Math.min(1, c.mA.hard), Math.pow(0.5 / e.b.r, 0.35) * jit, c.pan);
         continue;
       }
+      // a plain knock on the track, in the surface's voice, and the marble
+      // ringing back
       const p = e.piece;
       const ringBack = L * 0.45 * Math.min(1, c.mA.hard);
-      if (e.kind === 9 && p && p.L) {
-        // a plinko peg: a xylophone note by where across the board
-        const l = (a.px - p.O[0]) * p.L[0] + (a.py - p.O[1]) * p.L[1] + (a.pz - p.O[2]) * p.L[2];
-        const note = Math.max(0, Math.min(7, Math.floor((l / p.W + 0.5) * 8)));
-        this.play('peg', L * 0.9, 1, c.pan, note);
-        this.play(c.mA.voice, ringBack * 0.6, sizeRate, c.pan);
-      } else if (e.kind === 7) {
-        this.play('boing', L * 1.1, jit, c.pan);
-        this.play(c.mA.voice, ringBack, sizeRate, c.pan);
-      } else if (e.kind === 8) {
-        if (p && p.type === 'pendulum') this.play('bong', L * 1.3, jit, c.pan);
-        else this.play('whap', L, jit, c.pan);
-        this.play(c.mA.voice, ringBack, sizeRate, c.pan);
-      } else if (e.kind === 6) {
-        this.play('clunk', L * 0.9, jit, c.pan);
-        this.play(c.mA.voice, ringBack, sizeRate, c.pan);
-      } else {
-        const surf = p ? info.surface(p, e.kind) : 'plastic';
-        this.play(surf === 'glass' ? 'glassTrack' : surf === 'metal' ? 'metal' : 'plastic', L * (0.55 + 0.45 * c.mA.weight), jit * (surf === 'plastic' ? Math.pow(0.5 / a.r, 0.25) : 1), c.pan);
-        this.play(c.mA.voice, ringBack, sizeRate, c.pan);
-      }
+      const surf = p ? info.surface(p, e.kind) : 'plastic';
+      const voice = surf === 'glass' ? 'glassTrack' : surf === 'metal' ? 'metal' : surf === 'wood' && this.voices.wood ? 'wood' : 'plastic';
+      this.play(voice, L * (0.55 + 0.45 * c.mA.weight), jit * (surf === 'plastic' || surf === 'wood' ? Math.pow(0.5 / a.r, 0.25) : 1), c.pan);
+      this.play(c.mA.voice, ringBack, sizeRate, c.pan);
     }
   }
 
-  // rolling: [{surface, w (closeness x speed), speed, bright}] for the
-  // marbles near the camera
-  rolling(samples) {
+  // ash puffed aside (the volcano's soot): a soft breathy puff
+  puff(gain = 1, pan = 0) {
+    if (!this.ctx || !this.on || gain < 0.01) return;
+    const now = this.ctx.currentTime;
+    if (now - (this.lastPuff || 0) < 0.06) return;
+    this.lastPuff = now;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.7;
+    f.frequency.setValueAtTime(900 + Math.random() * 500, now);
+    f.frequency.exponentialRampToValueAtTime(380, now + 0.25);
+    const g = this.ctx.createGain();
+    this._env(g, 0.09 * Math.min(1, gain), 0.01, 0.22, now);
+    src.connect(f);
+    f.connect(g);
+    if (this.ctx.createStereoPanner) {
+      const pn = this.ctx.createStereoPanner();
+      pn.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+      g.connect(pn);
+      pn.connect(this.master);
+    } else g.connect(this.master);
+    src.start(now, Math.random() * 1.5);
+    src.stop(now + 0.35);
+  }
+
+  // the wind and friction layers, from the marbles near the camera:
+  // [{near (0..1 closeness), speed, contact (touching?), surface, slip
+  // (sliding speed at the contact), bright (the marble's ring)}]
+  layers(samples) {
     if (!this.ctx || !this.beds) return;
     const t = this.ctx.currentTime;
-    const acc = { plastic: [0, 0, 0], glass: [0, 0, 0], metal: [0, 0, 0] };
+    const acc = { plastic: [0, 0, 0], glass: [0, 0, 0], metal: [0, 0, 0], wood: [0, 0, 0] };
+    let wind = 0, windSp = 0, scrape = 0;
     for (const s of samples) {
+      // wind: every marble, by speed squared; in the air all of it is
+      // in the wind, rolling only the part off the track
+      const air = s.near * Math.min(1.4, (s.speed / 16) ** 2) * (s.contact ? 0.55 : 1.0);
+      wind += air;
+      windSp += air * s.speed;
+      if (!s.contact) continue;
+      const w = s.near * Math.min(1, s.speed / 12);
       const a = acc[s.surface] || acc.plastic;
-      a[0] += s.w;
-      a[1] += s.w * s.speed;
-      a[2] += s.w * s.bright;
+      a[0] += w;
+      a[1] += w * s.speed;
+      a[2] += w * s.bright;
+      scrape += s.near * Math.min(1, (s.slip || 0) / 4);
     }
     for (const [k, bed] of Object.entries(this.beds)) {
       const [w, ws, wb] = acc[k];
       const sp = w > 0 ? ws / w : 0;
       const br = w > 0 ? wb / w : 1;
-      const gain = Math.min(k === 'plastic' ? 0.5 : 0.32, w * (k === 'plastic' ? 0.35 : 0.22));
+      const cap = k === 'plastic' || k === 'wood' ? 0.5 : 0.32;
+      const gain = Math.min(cap, w * (k === 'plastic' || k === 'wood' ? 0.35 : 0.22));
       bed.g.gain.setTargetAtTime(this.on ? gain : 0, t, 0.08);
       bed.f.frequency.setTargetAtTime(bed.base * (0.55 + 0.6 * Math.min(1, sp / 16)) * br, t, 0.1);
     }
+    this.scrape.g.gain.setTargetAtTime(this.on ? Math.min(0.12, scrape * 0.1) : 0, t, 0.05);
+    const wsp = wind > 0 ? windSp / wind : 0;
+    this.windBed.g.gain.setTargetAtTime(this.on ? Math.min(0.16, wind * 0.09) : 0, t, 0.12);
+    this.windBed.f.frequency.setTargetAtTime(380 + Math.min(1, wsp / 20) * 900, t, 0.15);
+  }
+
+  // (older name)
+  rolling(samples) {
+    this.layers(samples);
   }
 
   setOn(on) {
@@ -229,6 +290,8 @@ export class Sound {
   silenceRoll() {
     if (this.rollGain) this.rollGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
     if (this.beds) for (const b of Object.values(this.beds)) b.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+    if (this.scrape) this.scrape.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+    if (this.windBed) this.windBed.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
   }
 
   _env(node, peak, a, d, t0) {
@@ -523,3 +586,57 @@ export class Announcer {
     this.synth.speak(u);
   }
 }
+
+// ---- the built-in special impacts --------------------------------------
+// splashing into slime: a deep blorp, bigger marbles lower
+registerImpact({
+  name: 'slime splash',
+  test: (e) => e.kind === 12,
+  play: (snd, e, c) => snd.play('blorp', c.L * 1.3, c.sizeRate * 0.8, c.pan),
+});
+// knocking together inside the slime: a soft, smothered thud
+registerImpact({
+  name: 'in the goo',
+  test: (e, info) => !!(e.b && info.goo && (info.goo(e.a) || info.goo(e.b))),
+  play: (snd, e, c) => snd.play('whap', c.L * 0.45, c.jit * 1.5, c.pan),
+});
+// a plinko peg: a xylophone note by where across the board
+registerImpact({
+  name: 'plinko peg',
+  test: (e) => !e.b && e.kind === 9 && e.piece && e.piece.L,
+  play: (snd, e, c) => {
+    const p = e.piece, a = e.a;
+    const l = (a.px - p.O[0]) * p.L[0] + (a.py - p.O[1]) * p.L[1] + (a.pz - p.O[2]) * p.L[2];
+    const note = Math.max(0, Math.min(7, Math.floor((l / p.W + 0.5) * 8)));
+    snd.play('peg', c.L * 0.9, 1, c.pan, note);
+    snd.play(c.mA.voice, c.L * 0.27 * Math.min(1, c.mA.hard), c.sizeRate, c.pan);
+  },
+});
+// bumpers boing
+registerImpact({
+  name: 'bumper',
+  test: (e) => !e.b && e.kind === 7,
+  play: (snd, e, c) => {
+    snd.play('boing', c.L * 1.1, c.jit, c.pan);
+    snd.play(c.mA.voice, c.L * 0.45 * Math.min(1, c.mA.hard), c.sizeRate, c.pan);
+  },
+});
+// wrecking balls bong, hammers whap
+registerImpact({
+  name: 'swinging',
+  test: (e) => !e.b && e.kind === 8,
+  play: (snd, e, c) => {
+    if (e.piece && e.piece.type === 'pendulum') snd.play('bong', c.L * 1.3, c.jit, c.pan);
+    else snd.play('whap', c.L, c.jit, c.pan);
+    snd.play(c.mA.voice, c.L * 0.45 * Math.min(1, c.mA.hard), c.sizeRate, c.pan);
+  },
+});
+// gates and doors clunk
+registerImpact({
+  name: 'gate',
+  test: (e) => !e.b && e.kind === 6,
+  play: (snd, e, c) => {
+    snd.play('clunk', c.L * 0.9, c.jit, c.pan);
+    snd.play(c.mA.voice, c.L * 0.45 * Math.min(1, c.mA.hard), c.sizeRate, c.pan);
+  },
+});

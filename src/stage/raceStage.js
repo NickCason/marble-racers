@@ -75,6 +75,16 @@ export class RaceStage {
     this.drones = new RescueDrones(this.scene);
     // the volcano's soot along the channels, for marbles to puff aside
     this.soot = this.sceneKind === 'volcano' ? new Soot(this.scene, this.track) : null;
+    if (this.soot) {
+      this.soot.onPuff = (b, n) => {
+        const ear = this._ear();
+        const dx = b.px - ear.pos.x, dy = b.py - ear.pos.y, dz = b.pz - ear.pos.z;
+        const d = Math.hypot(dx, dy, dz);
+        const near = 1 / (1 + (d / 9) * (d / 9));
+        const pan = d > 0.01 ? ((dx * ear.right.x + dy * ear.right.y + dz * ear.right.z) / d) * 0.8 : 0;
+        this.game.sound.puff(near * Math.min(1, n / 8), pan);
+      };
+    }
     this.views = this.race.racers.map((r) => {
       const v = new MarbleView(r.def, this.env);
       v.setRadius(r.ball.r);
@@ -94,11 +104,12 @@ export class RaceStage {
         if (kind === 4) return 'glass';
         if (kind === 3) return 'metal';
         if (piece.profile && piece.profile.kind === 'rails') return 'metal';
+        const wood = this.theme.surfaces ? 'wood' : 'plastic';
         if (piece.type === 'channel' || piece.type === 'revolution') {
           const look = this.trackView.styleOf(piece);
-          return look === 'glass' ? 'glass' : look === 'metal' ? 'metal' : 'plastic';
+          return look === 'glass' ? 'glass' : look === 'metal' ? 'metal' : wood;
         }
-        return 'plastic';
+        return wood;
       },
     };
     this.director = new Director(this.camera, app.canvas, this.track, this.world);
@@ -640,20 +651,33 @@ export class RaceStage {
 
   // the rolling beds: each marble near the camera rolls on plastic, glass or
   // metal, brighter for hard marbles, duller for soft ones
+  // the wind and friction layers (audio.js): every marble near the camera,
+  // touching or flying, how fast, and how much it slides rather than rolls
   _rollSound() {
     const cam = this.camera.position;
     const samples = this._rollSamples || (this._rollSamples = []);
     samples.length = 0;
     for (const r of this.race.racers) {
       const b = r.ball;
-      if (!b.inContact || b.frozen) continue;
+      if (b.frozen) continue;
       const d = Math.hypot(b.px - cam.x, b.py - cam.y, b.pz - cam.z);
       const near = 1 / (1 + (d / 10) * (d / 10));
       if (near < 0.04) continue;
+      const contact = b.inContact;
+      let slip = 0;
+      if (contact) {
+        // the contact point's own speed: v + w x (-r n), less its part along n
+        const nx = b.gnx, ny = b.gny, nz = b.gnz, rr = -b.r;
+        const cx = b.vx + b.wy * rr * nz - b.wz * rr * ny;
+        const cy = b.vy + b.wz * rr * nx - b.wx * rr * nz;
+        const cz = b.vz + b.wx * rr * ny - b.wy * rr * nx;
+        const dn = cx * nx + cy * ny + cz * nz;
+        slip = Math.hypot(cx - dn * nx, cy - dn * ny, cz - dn * nz);
+      }
       const piece = this.track.route[r.piece];
-      samples.push({ surface: piece ? this.soundInfo.surface(piece, piece.tag || 1) : 'plastic', w: near * Math.min(1, r.speed / 12), speed: r.speed, bright: BRIGHT[this.soundInfo.mat(b)] || 1 });
+      samples.push({ near, speed: r.speed, contact, slip, surface: piece ? this.soundInfo.surface(piece, piece.tag || 1) : 'plastic', bright: BRIGHT[this.soundInfo.mat(b)] || 1 });
     }
-    this.game.sound.rolling(samples);
+    this.game.sound.layers(samples);
   }
 
   // where the listener is: the camera and its right-hand side
