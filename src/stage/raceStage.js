@@ -12,6 +12,7 @@ import { generateTrack } from '../track/generator.js';
 import { TrackView, CUT } from '../render/trackView.js';
 import { TrackBuild } from '../render/trackBuild.js';
 import { updateCaustics, clearCaustics, withCaustics } from '../render/caustics.js';
+import { Trails } from '../render/trails.js';
 import { RescueDrones } from '../render/drone.js';
 import { Soot } from '../render/soot.js';
 import { MARBLE_SIDE, SURFACES, surfaceOf, toneOf } from '../materials/matrix.js';
@@ -541,6 +542,8 @@ export class RaceStage {
         if (r.ride) v.cart.position.set(r.ball.px, r.ball.py - r.ball.r - 0.07, r.ball.pz);
       }
     }
+    // what the marbles leave behind them (render/trails.js)
+    this._trails(dt);
     if (this.soot) {
       if (!this._balls) this._balls = this.race.racers.map((r) => r.ball);
       this.soot.visible = this.phase !== 'build';
@@ -582,6 +585,29 @@ export class RaceStage {
     else this.env.follow(this.phase === 'intro' ? this.director.look : tgt, this.director.mode === 'free' || this.phase === 'intro' ? 46 : 24);
     this.hud.update(dt);
     this._rollSound();
+  }
+
+  // sparkles, rainbows, fire, bubbles, hearts: each marble's own trail,
+  // while it races
+  _trails(dt) {
+    const want = this.views.some((v) => v.def.trail && v.def.trail !== 'none');
+    if (!want) return;
+    if (!this.trails) this.trails = new Trails(this.scene);
+    const items = this._trailItems || (this._trailItems = []);
+    items.length = 0;
+    const racing = this.phase === 'race' || this.phase === 'done';
+    for (const v of this.views) {
+      const t = v.def.trail;
+      if (!t || t === 'none') continue;
+      const r = v.racer, b = r.ball;
+      const it = v.trailItem || (v.trailItem = { trail: t, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: v.r, colors: v.def.colors, on: false, demo: null });
+      const p = v.object.position;
+      it.x = p.x; it.y = p.y; it.z = p.z;
+      it.vx = b.vx; it.vy = b.vy; it.vz = b.vz;
+      it.on = racing && v.object.visible && !r.rescue && !r.ride;
+      items.push(it);
+    }
+    this.trails.update(dt * this.speed, items, this.camera, this.app.height);
   }
 
   // the marbles near the focus (for crane shots)
@@ -870,6 +896,7 @@ export class RaceStage {
     this.disposed = true;
     if (this.build) this.build.dispose();
     if (this.soot) this.soot.dispose();
+    if (this.trails) this.trails.dispose();
     if (this.post) this.post.dispose();
     CUT.uCutOn.value = 0;
     clearCaustics();

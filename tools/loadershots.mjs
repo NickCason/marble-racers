@@ -1,7 +1,7 @@
 // The loading splash (ui/loader.js) as a race starts: how long until the
 // race is on screen, the main thread's long tasks meanwhile, and pictures of
 // the splash and of the track printing itself as it fades.
-//   node tools/loadershots.mjs [out-prefix] [new|saved|cold]   (env DPR, W, H, WAIT: s on the home screen first)
+//   node tools/loadershots.mjs [out-prefix] [new|saved|cold]   (env DPR, W, H, WAIT: s on the home screen first; FACE, TRAIL: the racer's)
 //   new    a brand-new track, after WAIT s on the home screen (made ahead)
 //   cold   a brand-new track straight away (nothing made ahead)
 //   saved  a track raced before
@@ -20,18 +20,18 @@ try {
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL0);
   await page.waitForFunction(() => window.mr?.game);
-  await ev(async () => {
+  await ev(async ([face, trail]) => {
     const { game } = window.mr;
     const { makeMarble } = await import('/src/marbles/catalog.js');
     const p = game.store.addProfile('Leo', '#2ec4f1');
-    const a = makeMarble('ink', { name: 'Rainbow Rocket' }, 5);
+    const a = makeMarble('ink', { name: 'Rainbow Rocket', face: face || undefined, trail: trail || undefined }, 5);
     game.store.addMarble(p, a);
     game.store.setCurrent(p.id);
     game.store.setSetting('camera', 'tv');
     window.__p = p;
     window.__a = a;
     game.home();
-  });
+  }, [process.env.FACE || '', process.env.TRAIL || '']);
   const wait = kind === 'cold' ? 0.3 : +(process.env.WAIT || 9);
   await page.waitForTimeout(wait * 1000);
   console.log('made ahead:', await ev(() => [...window.mr.game.readyTracks.keys()].join(' ') || 'none'));

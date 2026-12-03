@@ -1,6 +1,7 @@
 // Odd marbles (render/oddMarbles.js): every one builds, fits its ball,
 // lights up the way it should, and races on a material that has all it
-// needs (the material matrix covers the rest).
+// needs (the material matrix covers the rest). And the extras any marble
+// can have: every face builds and sits on the front; every trail is drawn.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -57,4 +58,40 @@ test('a material for one kind of odd marble belongs to a real kind', () => {
     const d = fromSkin(k, {}, 5);
     assert.equal(ballProps(d).drive > 0, d.odd.kind === 'hamster', `${k}: drive`);
   }
+});
+
+test('every face builds on every kind of marble, and stays on its front', async () => {
+  const { FACE_MENU } = await import('../src/marbles/catalog.js');
+  const { buildFace } = await import('../src/render/faces.js');
+  const v = new THREE.Vector3();
+  for (const [face] of FACE_MENU) {
+    for (const skin of ['bright', 'clearie', 'bricks', 'mirrorball', 'jelly', 'hamster', 'eightball']) {
+      const d = fromSkin(skin, { face }, 3);
+      const f = buildFace(d);
+      if (face === 'none' || skin === 'hamster') {
+        assert.equal(f, null, `${skin} ${face}: should have no face`);
+        continue;
+      }
+      assert.ok(f, `${skin} ${face}: no face`);
+      f.group.updateMatrixWorld(true);
+      let reach = 0, front = Infinity;
+      f.group.traverse((m) => {
+        if (!m.isMesh) return;
+        const p = m.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+          reach = Math.max(reach, v.length());
+          front = Math.min(front, v.z);
+        }
+      });
+      assert.ok(reach < 1.15 && front > -0.5, `${skin} ${face}: reaches ${reach.toFixed(2)}, back to z ${front.toFixed(2)}`);
+      f.dispose();
+    }
+  }
+});
+
+test('every trail is one the trails know how to draw', async () => {
+  const { TRAIL_MENU } = await import('../src/marbles/catalog.js');
+  const { TRAIL_PARTICLES } = await import('../src/render/trails.js');
+  for (const [t] of TRAIL_MENU) assert.ok(t === 'none' || t === 'rainbow' || TRAIL_PARTICLES.includes(t), `trail ${t}`);
 });

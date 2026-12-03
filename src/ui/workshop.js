@@ -11,13 +11,14 @@
 //             spikes (or fluff), who's in the hamster ball, how many bands,
 //             the dice's sides
 //   Finish    shine, metal, pearl, glitter, glow, frost
+//   Extras    a face (googly eyes and friends) and a trail it leaves
 //   Size      size and what it's made of (how it races)
 //   Name
 
 import { h, icon } from './dom.js';
 import { colorPicker } from './colorpicker.js';
 import { chipFor } from '../marbles/thumbs.js';
-import { CATEGORIES, SKINS, SKIN_ORDER, PATTERN_MENU, INTERIOR_MENU, GRADIENT_KINDS, BRICK_MODES, CRITTER_MENU, fromSkin, randomMarble, upgradeDef } from '../marbles/catalog.js';
+import { CATEGORIES, SKINS, SKIN_ORDER, PATTERN_MENU, INTERIOR_MENU, GRADIENT_KINDS, BRICK_MODES, CRITTER_MENU, FACE_MENU, TRAIL_MENU, fromSkin, randomMarble, upgradeDef } from '../marbles/catalog.js';
 import { marbleName } from '../names/marbleNames.js';
 import { marbleStats, MATERIALS, SIZES } from '../marbles/physics.js';
 import { RNG } from '../rng.js';
@@ -64,7 +65,7 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
     if (def.type === 'odd') t.push(['odd', { disco: 'Tiles', jelly: 'Wobble', spiky: def.odd.style === 'fluff' ? 'Fluff' : 'Spikes', hamster: "Who's inside", bands: 'Bands', dice: 'Dice' }[def.odd.kind] || 'Shape']);
     else if (def.type !== 'bricks') t.push(['fade', 'Fade'], ['pattern', def.type === 'glass' ? 'Inside' : 'Pattern']);
     else t.push(['bricks', 'Bricks']);
-    t.push(['finish', 'Finish'], ['size', 'Size & stuff'], ['name', 'Name']);
+    t.push(['finish', 'Finish'], ['extras', 'Extras'], ['size', 'Size & stuff'], ['name', 'Name']);
     return t;
   };
   const drawTabs = () => {
@@ -104,7 +105,7 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
         h('div', { class: 'style-tile tap' + (k === def.skin ? ' on' : ''), onclick: () => {
           const keep = { id: def.id, name: def.name, record: def.record };
           const size = SKINS[k].size || (def.type === 'bricks' ? 'std' : def.size);
-          def = fromSkin(k, { id: keep.id, name: keep.name, size }, def.seed);
+          def = fromSkin(k, { id: keep.id, name: keep.name, size, face: def.face, trail: def.trail }, def.seed);
           def.record = keep.record;
           game.sound.pop();
           changed(true);
@@ -380,6 +381,16 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
     return out;
   }
 
+  // a face and a trail, for any marble
+  function extras() {
+    const out = [h('h3', null, 'Face')];
+    if (def.type === 'odd' && def.odd.kind === 'hamster') out.push(h('p', { class: 'hint' }, 'The critter inside has its own face.'));
+    else out.push(chips(FACE_MENU, def.face || 'none', (k) => { def.face = k; game.sound.pop(); live(); drawBody(); }));
+    out.push(h('h3', { style: { marginTop: '8px' } }, 'Trail'), chips(TRAIL_MENU, def.trail || 'none', (k) => { def.trail = k; game.sound.pop(); live(); drawBody(); }));
+    out.push(h('p', { class: 'hint' }, 'It leaves its trail behind it as it races.'));
+    return out;
+  }
+
   function finish() {
     const f = def.finish;
     const out = [];
@@ -424,7 +435,7 @@ export function openWorkshop(game, orig, { onSave, onBack, profileColor }) {
 
   function drawBody() {
     body.innerHTML = '';
-    const parts = { look, colors: colours, fade, pattern, bricks, odd, finish, size, name }[tab]();
+    const parts = { look, colors: colours, fade, pattern, bricks, odd, finish, extras, size, name }[tab]();
     for (const p of [].concat(parts)) body.appendChild(p);
   }
 

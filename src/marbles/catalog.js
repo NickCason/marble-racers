@@ -48,6 +48,10 @@ export const ODD_DEFAULTS = {
   bands: { n: 18 },
   dice: { sides: 20 },
 };
+// Extras for any marble: a face (render/faces.js) and a trail it leaves as
+// it races (render/trails.js)
+export const FACE_MENU = [['none', 'No face'], ['googly', 'Googly'], ['happy', 'Happy'], ['cool', 'Cool'], ['fierce', 'Fierce'], ['silly', 'Silly']];
+export const TRAIL_MENU = [['none', 'No trail'], ['sparkles', 'Sparkles'], ['rainbow', 'Rainbow'], ['fire', 'Fire'], ['bubbles', 'Bubbles'], ['hearts', 'Hearts']];
 export const CRITTER_MENU = [['hamster', 'Hamster'], ['bunny', 'Bunny'], ['chick', 'Chick']];
 
 export const BRICK_MODES = [['layers', 'Rainbow layers'], ['random', 'Rainbow mix'], ['stripes', 'Stripes'], ['checker', 'Checks'], ['halves', 'Two halves'], ['fade', 'Fade'], ['solid', 'One colour'], ['heart', 'Heart'], ['smiley', 'Smiley'], ['star', 'Star']];
@@ -218,6 +222,7 @@ export function fromSkin(skinId, extra = {}, seed = Math.random()) {
     material: extra.material || sk.material || 'glass',
     size: extra.size || sk.size || 'std',
     trail: extra.trail || 'none',
+    face: extra.face || 'none',
     seed: extra.seed ?? Math.floor(rng.next() * 1000),
     record: { races: 0, wins: 0, podiums: 0, best: null },
   };
@@ -280,6 +285,9 @@ export function randomMarble(seed, taken = null) {
   if (d.type === 'opaque' && cat === 'painted' && rng.chance(0.15)) d.finish.glitter = rng.float(0.4, 1);
   d.size = d.type === 'bricks' ? rng.pick(['mini', 'mini', 'small']) : d.type === 'odd' ? rng.pick(['std', 'std', 'small', 'big']) : rng.pick(['std', 'std', 'std', 'small', 'big', 'big', 'mini', 'mega']);
   if (d.type === 'bricks') d.bricks.n = rng.int(4, 6);
+  // now and then a face, or a trail
+  if (rng.chance(0.22)) d.face = rng.pick(['googly', 'googly', 'happy', 'cool', 'fierce', 'silly']);
+  if (rng.chance(0.2)) d.trail = rng.pick(['sparkles', 'rainbow', 'fire', 'bubbles', 'hearts']);
   // named for how it finally looks (its colours and size changed above)
   d.name = marbleName(d, rng, taken);
   return d;

@@ -2,7 +2,8 @@
 // "mine" and the camera follows it), pictures at set times after GO, and
 // (CLOSE=1) a paused close-up of it from beside the track at each one.
 //   node tools/marblecam.mjs out-prefix skins [seed] [times]   (env CAM, SCENE, THEME, W, H, DPR, CLOSE, K)
-//   e.g. node tools/marblecam.mjs shots/odd hamster,jelly,d20 g6 4,7,10
+//   e.g. node tools/marblecam.mjs shots/odd hamster,jelly:googly:sparkles,d20::fire g6 4,7,10
+//   (each skin[:face[:trail]])
 import { chromium } from 'playwright';
 const [out = 'shots/mcam', skins = 'hamster', seed = 'g6', times = '4,7,10'] = process.argv.slice(2);
 const W = +(process.env.W || 1280), H = +(process.env.H || 800);
@@ -22,7 +23,11 @@ try {
     const { game } = window.mr;
     const { fromSkin } = await import('/src/marbles/catalog.js');
     const p = game.store.addProfile('Leo', '#2ec4f1');
-    const picks = skins.split(',').map((s, i) => fromSkin(s, { name: i ? s : 'Mine' }, i + 2));
+    // skin[:face[:trail]]
+    const picks = skins.split(',').map((s, i) => {
+      const [skin, face, trail] = s.split(':');
+      return fromSkin(skin, { name: i ? skin : 'Mine', face: face || undefined, trail: trail || undefined }, i + 2);
+    });
     for (const d of picks) game.store.addMarble(p, d);
     game.store.setSetting('camera', cam);
     const t = game.store.addTrack(p, { id: 't1', seed, name: 'Test', owner: 'Leo', length: 'medium', created: Date.now(), best: null });

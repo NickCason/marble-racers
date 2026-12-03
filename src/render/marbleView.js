@@ -12,6 +12,7 @@ import { SIZES } from '../marbles/physics.js';
 import { GLASS_U, GLASS_LAYER } from './glassPass.js';
 import { opticsOf } from './caustics.js';
 import { buildOdd } from './oddMarbles.js';
+import { buildFace } from './faces.js';
 
 let _sphere = null;
 function sphereGeo() {
@@ -245,8 +246,30 @@ export class MarbleView {
     this.mesh = null;
     this.voxel = false;
     this.odd = null;
+    this.face = null;
     this.shadow = opts.shadow ?? true;
     this._build();
+    this._buildFace();
+  }
+
+  // a face (render/faces.js), on the marble but not on the part that rolls
+  _buildFace() {
+    const def = this.def;
+    const key = (def.face || 'none') + ':' + def.type + ':' + (def.type === 'glass' ? def.tint + def.inner?.id : def.colors?.[0]) + ':' + (def.odd?.kind || '');
+    if (this.face && this.faceKey === key) return;
+    if (this.face) {
+      this.object.remove(this.face.group);
+      this.face.dispose();
+      this.face = null;
+    }
+    this.faceKey = key;
+    const f = buildFace(def);
+    if (!f) return;
+    this.face = f;
+    f.group.scale.setScalar(this.r);
+    // (on a glass marble, kept out of what the glass sees behind it)
+    if (def.type === 'glass') f.group.traverse((m) => m.layers.set(GLASS_LAYER));
+    this.object.add(f.group);
   }
 
   _build() {
@@ -311,11 +334,13 @@ export class MarbleView {
       this.mesh.layers.set(def.type === 'glass' ? GLASS_LAYER : 0);
     }
     this.mesh.quaternion.copy(q);
+    this._buildFace();
   }
 
   setRadius(r) {
     this.r = r;
     (this.odd ? this.odd.root : this.mesh).scale.setScalar(r);
+    if (this.face) this.face.group.scale.setScalar(r);
   }
 
   // place from a physics ball, interpolating between the last two steps
@@ -326,11 +351,11 @@ export class MarbleView {
     _qb.set(b.qx, b.qy, b.qz, b.qw);
     if (_qa.dot(_qb) < 0) _qb.set(-b.qx, -b.qy, -b.qz, -b.qw);
     this.mesh.quaternion.slerpQuaternions(_qa, _qb, a);
-    // odd marbles move in their own ways (the jelly squashes, the hamster runs)
-    if (this.odd) {
-      this._ballSeen = performance.now() / 1000;
-      this.odd.update?.(this, b);
-    }
+    // odd marbles move in their own ways (the jelly squashes, the hamster
+    // runs); a face looks where it's going
+    if (this.odd || this.face) this._ballSeen = performance.now() / 1000;
+    if (this.odd) this.odd.update?.(this, b);
+    if (this.face) this.face.update(this, b);
   }
 
   // what's under it (the ground term in marbleShader.js), easing toward the
@@ -348,6 +373,7 @@ export class MarbleView {
   }
 
   tick(t, camDist = 10) {
+    if (this.face) this.face.tick(this, t);
     if (this.odd) {
       this.odd.tick?.(this, t);
       return;
@@ -360,6 +386,7 @@ export class MarbleView {
   }
 
   dispose() {
+    if (this.face) this.face.dispose();
     if (this.odd) this.odd.dispose();
     else if (this.voxel) this.mat?.dispose();
     else release(this.mat);

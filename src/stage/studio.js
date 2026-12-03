@@ -17,6 +17,7 @@ import { ballProps } from '../marbles/physics.js';
 import { PALETTE } from '../render/trackView.js';
 import { GlassPass } from '../render/glassPass.js';
 import { updateCaustics } from '../render/caustics.js';
+import { Trails } from '../render/trails.js';
 import { Post } from '../render/post.js';
 import { Workshop, BOWL } from '../render/workshop.js';
 import { toneOf } from '../materials/matrix.js';
@@ -410,6 +411,7 @@ export class Studio {
       v.setGround(_tone[0] * lit, _tone[1] * lit, _tone[2] * lit, this.mode === 'ring' ? 0.85 : 0.6, 0, 1, 0, 1);
     }
     this._caustics();
+    this._trails(dt);
     // camera ease
     const k = 1 - Math.exp(-dt * 4);
     this.camPos.lerp(this.camWantPos, k);
@@ -417,6 +419,39 @@ export class Studio {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
     this.shop.focus(this.camPos.distanceTo(this.camLook));
+  }
+
+  // trails (render/trails.js): in the workshop, streaming off the marble
+  // as if it were racing; in the ring, behind each marble as it's flicked
+  _trails(dt) {
+    const show = this.mode === 'single' || this.mode === 'ring';
+    const vs = show ? this.views.filter((v) => v.def.trail && v.def.trail !== 'none') : [];
+    if (!vs.length && !this.trails) return;
+    if (!this.trails) this.trails = new Trails(this.scene);
+    const items = this._trailItems || (this._trailItems = []);
+    items.length = 0;
+    this.camera.updateMatrixWorld();
+    const e = this.camera.matrixWorld.elements;
+    for (const v of vs) {
+      const it = v.trailItem || (v.trailItem = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, on: true, demo: null });
+      it.trail = v.def.trail;
+      it.colors = v.def.colors;
+      it.r = v.r;
+      const p = v.object.position;
+      it.x = p.x; it.y = p.y; it.z = p.z;
+      const b = this.mode === 'ring' ? this.balls[this.views.indexOf(v)] : null;
+      if (b) {
+        it.vx = b.vx; it.vy = b.vy; it.vz = b.vz;
+        it.demo = null;
+      } else {
+        // as if it were racing off to the right of the screen
+        it.vx = e[0] * 3.5; it.vy = 0; it.vz = e[2] * 3.5;
+        it.demo = [-e[0] * 3.5, 0.15, -e[2] * 3.5];
+      }
+      it.on = true;
+      items.push(it);
+    }
+    this.trails.update(dt, items, this.camera, this.app.height);
   }
 
   // glass marbles gather the light onto the felt and pedestals (caustics.js)
