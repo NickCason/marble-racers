@@ -626,3 +626,19 @@ input[type='range'] { width: 100%; height: 44px; accent-color: var(--gate); touc
 .build-title { font-family: var(--display); font-size: clamp(1.6rem, 5vmin, 2.8rem); line-height: 1; }
 .build-status { margin-top: 0.45em; font-weight: 700; font-size: clamp(1rem, 2.8vmin, 1.35rem); opacity: 0; transition: opacity 0.35s; }
 .build-status.on { opacity: 0.95; }
+
+/* ---------------------------------------------------------- the splash: the name drops in, letter by letter */
+.logo .ch { display: inline-block; }
+.scr-title.splash .logo .ch { animation: ch-drop 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; animation-delay: calc(0.2s + var(--i) * 0.09s); }
+@keyframes ch-drop {
+  from { transform: translateY(-0.8em) scale(0.45); opacity: 0; filter: blur(6px); }
+  55% { opacity: 1; filter: blur(0); }
+  to { transform: none; opacity: 1; }
+}
+.scr-title .bottom { transition: opacity 0.7s ease, transform 0.7s ease; }
+.scr-title.splash .bottom { opacity: 0; transform: translateY(26px); }
+.scr-title.splash .bottom * { pointer-events: none; }
+.screen.leaving { opacity: 0; transition: opacity 0.35s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .scr-title.splash .logo .ch { animation: none; }
+}

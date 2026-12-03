@@ -93,8 +93,21 @@ export class Game {
   }
 
   useStudio() {
-    if (this.app.stage !== this.studio) this.app.setStage(this.studio);
+    if (this.app.stage !== this.studio) {
+      this.app.setStage(this.studio);
+      this.app.renderer.toneMappingExposure = 1;
+    }
     this.studio.onTap = null;
+    // back at the desk: the lamp comes back on
+    if ((this.studio.lampV ?? 1) < 1 && !this.splashing) this.studio.lamp(1, 0.8);
+  }
+
+  // leaving the desk for a race: the lamp goes off and the menus fade
+  async lightsDown() {
+    if (this.app.stage !== this.studio) return;
+    this.studio.lamp(0, 0.4);
+    if (this.screen) this.screen.classList.add('leaving');
+    await new Promise((r) => setTimeout(r, 430));
   }
 
   // ------------------------------------------------------------ tracks
@@ -159,11 +172,17 @@ export class Game {
 
   // ------------------------------------------------------------ start
   start() {
-    this.title();
+    this.title({ splash: true });
   }
 
-  // Who's racing?
-  title() {
+  // Who's racing? On first start, a splash: the name drops in letter by
+  // letter in the dark, then the desk lamp catches and the workshop appears
+  title(opts = {}) {
+    if (opts.splash) {
+      this.splashing = true;
+      this.studio.lampV = 0;
+      this.studio.lampDur = 0;
+    }
     this.useStudio();
     const rng = new RNG('title' + Math.floor(Date.now() / 60000));
     const defs = [];
@@ -187,13 +206,22 @@ export class Game {
     cards.push(
       h('button', { class: 'racer-card new plastic white tap', onclick: () => this.newRacer() }, h('div', { class: 'plus' }, '+'), h('div', { class: 'nm' }, 'New racer')),
     );
+    const letters = (txt, cls, i0) => h('span', { class: cls }, ...[...txt].map((ch, i) => h('span', { class: 'ch', style: { '--i': i0 + i } }, ch)));
     const scr = h(
       'div',
-      { class: 'screen scr-title' },
-      h('div', { class: 'hero' }, h('div', { class: 'logo one' }, h('span', { class: 'l1' }, 'Orb'), h('span', { class: 'l2' }, 'ola'))),
+      { class: 'screen scr-title' + (opts.splash ? ' splash' : '') },
+      h('div', { class: 'hero' }, h('div', { class: 'logo one', role: 'img', 'aria-label': 'Orbola' }, letters('Orb', 'l1', 0), letters('ola', 'l2', 3))),
       h('div', { class: 'bottom center', style: { gap: '14px' } }, store.state.profiles.length ? h('h2', { class: 'shadowtext' }, "Who's racing?") : h('h2', { class: 'shadowtext' }, 'Make your racer to start'), h('div', { class: 'racers' }, cards)),
     );
     this.showScreen(scr);
+    if (opts.splash) {
+      const quick = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setTimeout(() => this.studio.lamp(1, quick ? 0.5 : 1.4, !quick), quick ? 100 : 1000);
+      setTimeout(() => {
+        scr.classList.remove('splash');
+        this.splashing = false;
+      }, quick ? 300 : 1900);
+    }
   }
 
   pickRacer(p) {
@@ -596,6 +624,7 @@ export class Game {
   // built in front of you while it is test-raced (render/trackBuild.js).
   async startRace(o) {
     const p = o.profile;
+    await this.lightsDown();
     // the field: picked marbles + random fill
     const defs = o.picked.map((d) => d);
     const names = new Set(defs.map((d) => d.name));

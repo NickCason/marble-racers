@@ -333,6 +333,7 @@ export class Studio {
   // -------------------------------------------------------------- frame
   update(dt) {
     this.t += dt;
+    this._lamp(dt);
     const t = this.t;
     if (this.mode === 'ring' && this.world) {
       const w = this.world;
@@ -438,6 +439,33 @@ export class Studio {
     updateCaustics(items, this.env, this.camera);
   }
 
+  // The desk lamp: 1 on, 0 off (the lights coming up on the title, going
+  // down before a race). on: a warm bulb's little flicker as it catches
+  lamp(to, dur = 1, flicker = false) {
+    this.lampFrom = this.lampV ?? 1;
+    this.lampTo = to;
+    this.lampT = 0;
+    this.lampDur = Math.max(0.01, dur);
+    this.lampFlicker = flicker;
+  }
+
+  _lamp(dt) {
+    if (!this.lampDur) return;
+    this.lampT += dt;
+    const f = Math.min(1, this.lampT / this.lampDur);
+    let e = f * f * (3 - 2 * f);
+    if (this.lampFlicker) {
+      // catch, falter, catch again, settle
+      const K = [[0, 0], [0.07, 0.55], [0.13, 0.12], [0.22, 0.8], [0.3, 0.62], [0.55, 1], [1, 1]];
+      let i = 0;
+      while (i < K.length - 2 && f > K[i + 1][0]) i++;
+      const [a0, v0] = K[i], [a1, v1] = K[i + 1];
+      e = v0 + (v1 - v0) * Math.min(1, (f - a0) / Math.max(1e-4, a1 - a0));
+    }
+    this.lampV = this.lampFrom + (this.lampTo - this.lampFrom) * e;
+    if (f >= 1) this.lampDur = 0;
+  }
+
   render(r) {
     this.glass.setSize(this.app.width, this.app.height);
     this.glass.render(this.scene, this.camera);
@@ -447,6 +475,10 @@ export class Studio {
       this.postH = this.app.height;
       this.post.setSize(this.postW, this.postH);
     }
+    const lv = this.lampV ?? 1;
+    this.post.setDim(lv);
+    // (no post: the exposure does it)
+    if (this.post.tier === 'off') r.toneMappingExposure = lv;
     this.post.render(this.app.frameMs);
   }
 
