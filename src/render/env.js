@@ -74,7 +74,7 @@ void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
   vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.55));
-  col = mix(col, uGround, smoothstep(0.0, -0.08, h));
+  col = mix(col, uGround, 1.0 - smoothstep(-0.08, 0.0, h));
   // sun
   float s = max(dot(d, normalize(uSunDir)), 0.0);
   col += uSun * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.25);
@@ -165,12 +165,12 @@ export class Environment {
   }
 
   // Environment map from the sky + ground (marbles and glossy track reflect it).
-  buildEnvMap(extra = null) {
+  buildEnvMap(extra = null, groundColor = null) {
     const pm = new THREE.PMREMGenerator(this.renderer);
     const envScene = new THREE.Scene();
     const sky = new THREE.Mesh(this.sky.geometry, this.skyMat);
     envScene.add(sky);
-    const g = new THREE.Mesh(new THREE.CircleGeometry(400, 32), new THREE.MeshBasicMaterial({ color: this.cfg.ground }));
+    const g = new THREE.Mesh(new THREE.CircleGeometry(400, 32), new THREE.MeshBasicMaterial({ color: groundColor ?? this.cfg.ground }));
     g.rotation.x = -Math.PI / 2;
     g.position.y = -6;
     envScene.add(g);

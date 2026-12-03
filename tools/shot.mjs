@@ -34,7 +34,8 @@ try {
   if (js.length) await page.waitForTimeout(+(process.env.AFTER || 400));
   await page.screenshot({ path: out, timeout: 30000 });
   console.log('saved', out);
-  for (const l of logs.slice(-15)) console.log(l);
+  const errs = logs.filter((l) => /Shader Error|ERROR:|pageerror/.test(l));
+  for (const l of (errs.length ? errs.slice(0, 6) : logs.slice(-15))) console.log(l.slice(0, process.env.LONG ? 20000 : 3000));
 } catch (e) {
   console.log('ERR', e.message);
 } finally {

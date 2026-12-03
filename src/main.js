@@ -10,6 +10,13 @@ import { Environment } from './render/env.js';
 import { RNG } from './rng.js';
 
 const qs = new URLSearchParams(location.search);
+if (qs.has('showroom')) {
+  import('./showroom.js').then((m) => m.showroom(qs));
+} else {
+  raceView();
+}
+
+function raceView() {
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: qs.has('shot') });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -163,3 +170,4 @@ window.mr = {
   },
   shotAt(x, y, z, tx, ty, tz) { camMode = 'free'; camera.position.set(x, y, z); controls.target.set(tx, ty, tz); controls.update(); },
 };
+}
