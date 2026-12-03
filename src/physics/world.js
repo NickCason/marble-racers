@@ -79,6 +79,7 @@ class Contact {
   constructor() {
     this.a = null; // ball
     this.b = null; // other ball or null (static/kinematic surface)
+    this.piece = null; // the piece that made it (sound)
     this.nx = 0; this.ny = 0; this.nz = 0; // from b/surface toward a
     this.depth = 0;
     this.vsx = 0; this.vsy = 0; this.vsz = 0; // surface velocity at contact
@@ -114,6 +115,10 @@ export class World {
     this._seen = new Int32Array(0);
     this._stamp = 1;
     this.onImpact = null; // (ball, speed, kind, other) for audio
+    // every hit this step, for sound: {a, b (ball or null), piece, speed,
+    // kind}; the race reads (and clears) it each frame
+    this.impacts = [];
+    this._piece = null;
     this.hashCell = 1.6;
     this._bhash = new Map();
   }
@@ -189,6 +194,7 @@ export class World {
     c.mu = a.mu * muMul;
     c.crrMul = crrMul;
     c.kind = kind;
+    c.piece = this._piece;
     c.jn = 0; c.jtx = 0; c.jty = 0; c.jtz = 0;
     c.boost = 0;
   }
@@ -231,9 +237,11 @@ export class World {
         const a = p.aabb;
         const r = b.r + 0.3;
         if (b.px < a[0] - r || b.px > a[3] + r || b.py < a[1] - r || b.py > a[4] + r || b.pz < a[2] - r || b.pz > a[5] + r) continue;
+        this._piece = p;
         p.collide(b, this);
       }
     }
+    this._piece = null;
     this._ballPairs();
 
     // prepare: effective masses, bounce targets
@@ -256,6 +264,8 @@ export class World {
         const hit = -vn;
         if (hit > a.lastHit) { a.lastHit = hit; a.lastHitKind = b ? 2 : 1; }
         if (b && hit > b.lastHit) { b.lastHit = hit; b.lastHitKind = 2; }
+        // a real knock, not resting contact: remember it for the sound
+        if (hit > 0.45 && this.impacts.length < 256) this.impacts.push({ a, b, piece: b ? null : c.piece, speed: hit, kind: c.kind });
       }
     }
 
@@ -479,6 +489,7 @@ export class World {
               }
               const c = this.contacts[this.nContacts++];
               c.a = A; c.b = B;
+              c.piece = null;
               c.nx = nx; c.ny = ny; c.nz = nz;
               c.depth = rr - d;
               c.vsx = 0; c.vsy = 0; c.vsz = 0;

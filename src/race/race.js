@@ -299,6 +299,7 @@ export class Race {
           d.gate.opening = true;
           d.gate.closing = false;
           d.gate.light = 'green';
+          this.emit('door', { gate: d.gate, up: false });
         }
       }
     } else {
@@ -307,6 +308,7 @@ export class Race {
         if (g.open > 0 && !g.closing && this._doorClear(g)) {
           g.opening = false;
           g.closing = true;
+          this.emit('door', { gate: g, up: true });
         }
       }
     }

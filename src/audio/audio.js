@@ -1,6 +1,12 @@
-// Sound, all synthesised (no files): the rolling rumble of the pack, glass
-// clacks, thuds, the countdown beeps and start horn, the crowd, a finish
-// fanfare. Plus the announcer (the browser's own speech voice).
+// Sound, all synthesised (no files). Every knock in the race is heard for
+// what it is - the marble's material, what it hit (the track's plastic,
+// glass or metal, a bumper, a peg, a wrecking ball...) - from voices built
+// once (audio/sfx.js), panned and faded by where it is from the camera.
+// Rolling is three beds - plastic rumble, glass hiss, metal sing - mixed
+// from the marbles near the camera. Plus the countdown, the crowd, the
+// fanfare and the announcer (the browser's own speech voice).
+
+import { buildVoices, MATERIAL_VOICE } from './sfx.js';
 
 export class Sound {
   constructor() {
@@ -12,6 +18,9 @@ export class Sound {
     this.noiseBuf = null;
     this.lastClack = 0;
     this.clacks = 0;
+    this.voices = null;
+    this.beds = null;
+    this.lastByBall = new Map();
   }
 
   // must be called from a tap/click (browsers start audio muted)
@@ -51,8 +60,146 @@ export class Sound {
       this.rollFilter.connect(this.rollGain);
       this.rollGain.connect(this.master);
       src.start();
+      // every knock's voice, and the three rolling beds
+      this.voices = buildVoices(this.ctx);
+      this.beds = {
+        plastic: this._bed(260, 1.1, 'bandpass'),
+        glass: this._bed(1900, 1.8, 'bandpass'),
+        metal: this._bed(3300, 4, 'bandpass'),
+      };
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  // a looping noise through a resonant filter, silent until marbles roll on
+  // that kind of surface near the camera
+  _bed(freq, q, type) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    src.playbackRate.value = 0.9 + Math.random() * 0.2;
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.value = 0;
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.master);
+    src.start();
+    return { f, g, base: freq };
+  }
+
+  // one voice: gain, pitch (playback rate), pan -1..1
+  play(name, gain = 1, rate = 1, pan = 0, variant = -1) {
+    if (!this.ctx || !this.on || !this.voices) return;
+    const list = this.voices[name];
+    if (!list || gain < 0.004) return;
+    const buf = list[variant >= 0 ? variant % list.length : (Math.random() * list.length) | 0];
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = Math.min(1.2, gain);
+    src.connect(g);
+    if (this.ctx.createStereoPanner) {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+      g.connect(p);
+      p.connect(this.master);
+    } else g.connect(this.master);
+    src.start();
+  }
+
+  // This frame's knocks. hits: [{a, b, piece, speed, kind}] from the
+  // physics; ear: {pos, right} the camera; info: {mat(ball) -> material,
+  // surface(piece, kind) -> 'plastic'|'glass'|'metal'}. The loudest few play.
+  impacts(hits, ear, info) {
+    if (!this.ctx || !this.on || !this.voices || !hits.length) return;
+    const now = this.ctx.currentTime;
+    const cand = [];
+    for (const e of hits) {
+      const a = e.a;
+      const dx = a.px - ear.pos.x, dy = a.py - ear.pos.y, dz = a.pz - ear.pos.z;
+      const d = Math.hypot(dx, dy, dz);
+      const near = 1 / (1 + (d / 9) * (d / 9));
+      if (near < 0.03) continue;
+      const mA = MATERIAL_VOICE[info.mat(a)] || MATERIAL_VOICE.glass;
+      const loud = near * Math.min(1.2, Math.pow(e.speed / 7, 1.15)) * (0.6 + 0.4 * mA.weight);
+      if (loud < 0.02) continue;
+      const pan = d > 0.01 ? ((dx * ear.right.x + dy * ear.right.y + dz * ear.right.z) / d) * 0.8 : 0;
+      cand.push({ e, loud, pan, mA });
+    }
+    cand.sort((x, y) => y.loud - x.loud);
+    let played = 0;
+    for (const c of cand) {
+      if (played >= 6) break;
+      const e = c.e;
+      const a = e.a;
+      // the same marble knocking again within 40 ms is the same knock
+      const last = this.lastByBall.get(a.id) || 0;
+      if (now - last < 0.04) continue;
+      this.lastByBall.set(a.id, now);
+      played++;
+      const L = Math.min(1, c.loud) * 0.55;
+      const jit = 0.94 + Math.random() * 0.12;
+      // bigger marbles ring lower
+      const sizeRate = Math.pow(0.5 / a.r, 0.35) * jit;
+      if (e.b) {
+        // marble on marble: both ring, a soft one damps a hard one
+        const mB = MATERIAL_VOICE[info.mat(e.b)] || MATERIAL_VOICE.glass;
+        this.lastByBall.set(e.b.id, now);
+        this.play(c.mA.voice, L * Math.min(1, mB.hard), sizeRate, c.pan);
+        this.play(mB.voice, L * 0.8 * Math.min(1, c.mA.hard), Math.pow(0.5 / e.b.r, 0.35) * jit, c.pan);
+        continue;
+      }
+      const p = e.piece;
+      const ringBack = L * 0.45 * Math.min(1, c.mA.hard);
+      if (e.kind === 9 && p && p.L) {
+        // a plinko peg: a xylophone note by where across the board
+        const l = (a.px - p.O[0]) * p.L[0] + (a.py - p.O[1]) * p.L[1] + (a.pz - p.O[2]) * p.L[2];
+        const note = Math.max(0, Math.min(7, Math.floor((l / p.W + 0.5) * 8)));
+        this.play('peg', L * 0.9, 1, c.pan, note);
+        this.play(c.mA.voice, ringBack * 0.6, sizeRate, c.pan);
+      } else if (e.kind === 7) {
+        this.play('boing', L * 1.1, jit, c.pan);
+        this.play(c.mA.voice, ringBack, sizeRate, c.pan);
+      } else if (e.kind === 8) {
+        if (p && p.type === 'pendulum') this.play('bong', L * 1.3, jit, c.pan);
+        else this.play('whap', L, jit, c.pan);
+        this.play(c.mA.voice, ringBack, sizeRate, c.pan);
+      } else if (e.kind === 6) {
+        this.play('clunk', L * 0.9, jit, c.pan);
+        this.play(c.mA.voice, ringBack, sizeRate, c.pan);
+      } else {
+        const surf = p ? info.surface(p, e.kind) : 'plastic';
+        this.play(surf === 'glass' ? 'glassTrack' : surf === 'metal' ? 'metal' : 'plastic', L * (0.55 + 0.45 * c.mA.weight), jit * (surf === 'plastic' ? Math.pow(0.5 / a.r, 0.25) : 1), c.pan);
+        this.play(c.mA.voice, ringBack, sizeRate, c.pan);
+      }
+    }
+  }
+
+  // rolling: [{surface, w (closeness x speed), speed, bright}] for the
+  // marbles near the camera
+  rolling(samples) {
+    if (!this.ctx || !this.beds) return;
+    const t = this.ctx.currentTime;
+    const acc = { plastic: [0, 0, 0], glass: [0, 0, 0], metal: [0, 0, 0] };
+    for (const s of samples) {
+      const a = acc[s.surface] || acc.plastic;
+      a[0] += s.w;
+      a[1] += s.w * s.speed;
+      a[2] += s.w * s.bright;
+    }
+    for (const [k, bed] of Object.entries(this.beds)) {
+      const [w, ws, wb] = acc[k];
+      const sp = w > 0 ? ws / w : 0;
+      const br = w > 0 ? wb / w : 1;
+      const gain = Math.min(k === 'plastic' ? 0.5 : 0.32, w * (k === 'plastic' ? 0.35 : 0.22));
+      bed.g.gain.setTargetAtTime(this.on ? gain : 0, t, 0.08);
+      bed.f.frequency.setTargetAtTime(bed.base * (0.55 + 0.6 * Math.min(1, sp / 16)) * br, t, 0.1);
+    }
   }
 
   setOn(on) {
@@ -70,6 +217,7 @@ export class Sound {
 
   silenceRoll() {
     if (this.rollGain) this.rollGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+    if (this.beds) for (const b of Object.values(this.beds)) b.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
   }
 
   _env(node, peak, a, d, t0) {

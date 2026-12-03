@@ -72,6 +72,22 @@ export class RaceStage {
       return v;
     });
     this.mine = cfg.mine || new Set();
+    // what the sound needs to know: each marble's material, and what each
+    // piece is made of as you see it (the theme's glass and metal pieces)
+    const matById = new Map(this.race.racers.map((r) => [r.ball.id, r.def.material || (r.def.type === 'bricks' ? 'brick' : 'glass')]));
+    this.soundInfo = {
+      mat: (ball) => matById.get(ball.id) || 'glass',
+      surface: (piece, kind) => {
+        if (kind === 4) return 'glass';
+        if (kind === 3) return 'metal';
+        if (piece.profile && piece.profile.kind === 'rails') return 'metal';
+        if (piece.type === 'channel' || piece.type === 'revolution') {
+          const look = this.trackView.styleOf(piece);
+          return look === 'glass' ? 'glass' : look === 'metal' ? 'metal' : 'plastic';
+        }
+        return 'plastic';
+      },
+    };
     this.director = new Director(this.camera, app.canvas, this.track, this.world);
     this.paused = false;
     this.cutCheck = 0;
@@ -193,6 +209,7 @@ export class RaceStage {
     } else if (e.type === 'go') {
       this.hud.countdown(0);
       g.sound.beep(true);
+      if (this.track.gate) { const f = this.track.gate.f; this._soundAt('clunk', f.px, f.py, f.pz, 1); }
       g.sound.cheer(0.8, 2.5);
       g.announcer.say("And they're off!", 2);
     } else if (e.type === 'lead') {
@@ -229,6 +246,12 @@ export class RaceStage {
         this.hud.callout(`Rescue drone for <b>${name(e.racer)}</b>`);
         g.sound.whoosh();
       }
+    } else if (e.type === 'door') {
+      const f = e.gate.f;
+      this._soundAt('clunk', f.px, f.py, f.pz, e.up ? 0.5 : 0.8, e.up ? 1.25 : 1);
+    } else if (e.type === 'lift') {
+      const dr = this.track.lift.drain;
+      this._soundAt('gulp', dr.x, dr.y, dr.z, 0.8);
     } else if (e.type === 'lap') {
       // over the line with laps to go
       const mine = this.mine.has(e.racer.def.id);
@@ -299,28 +322,20 @@ export class RaceStage {
       this.acc += dt * this.speed;
       const w = this.world;
       let n = 0;
-      let clacks = 0;
       while (this.acc >= w.dt && n < 40) {
         w.step();
         race.afterStep(w.dt);
         this.acc -= w.dt;
         n++;
-        // sounds of collisions near the camera
-        if (clacks < 3) {
-          for (const r of race.racers) {
-            const b = r.ball;
-            if (b.lastHit > 2.2 && b.lastHitKind === 2) {
-              const d = this.camera.position.distanceTo(_v.set(b.px, b.py, b.pz));
-              if (d < 18) {
-                this.game.sound.clack(Math.min(1, b.lastHit / 8) * (1 - d / 18), 0);
-                if (++clacks >= 3) break;
-              }
-            }
-          }
-        }
       }
       if (n >= 40) this.acc = 0;
       race.update(dt * this.speed);
+      // every knock this frame, heard for what it is
+      if (w.impacts.length) {
+        this.game.sound.impacts(w.impacts, this._ear(), this.soundInfo);
+        w.impacts.length = 0;
+      }
+      this._eventSounds(dt);
     }
     if (this.phase === 'intro') {
       // marbles settle on the grid while the camera flies
@@ -453,20 +468,69 @@ export class RaceStage {
     }
   }
 
+  // the rolling beds: each marble near the camera rolls on plastic, glass or
+  // metal, brighter for hard marbles, duller for soft ones
   _rollSound() {
     const cam = this.camera.position;
-    let level = 0;
-    let sp = 0;
+    const samples = this._rollSamples || (this._rollSamples = []);
+    samples.length = 0;
     for (const r of this.race.racers) {
       const b = r.ball;
       if (!b.inContact || b.frozen) continue;
       const d = Math.hypot(b.px - cam.x, b.py - cam.y, b.pz - cam.z);
-      const w = Math.max(0, 1 - d / 22);
-      const s = r.speed;
-      level += w * Math.min(1, s / 10);
-      sp = Math.max(sp, s * w);
+      const near = 1 / (1 + (d / 10) * (d / 10));
+      if (near < 0.04) continue;
+      const piece = this.track.route[r.piece];
+      samples.push({ surface: piece ? this.soundInfo.surface(piece, piece.tag || 1) : 'plastic', w: near * Math.min(1, r.speed / 12), speed: r.speed, bright: BRIGHT[this.soundInfo.mat(b)] || 1 });
     }
-    this.game.sound.roll(Math.min(1, level * 0.6), sp);
+    this.game.sound.rolling(samples);
+  }
+
+  // where the listener is: the camera and its right-hand side
+  _ear() {
+    const e = this._earObj || (this._earObj = { pos: this.camera.position, right: new THREE.Vector3() });
+    e.right.setFromMatrixColumn(this.camera.matrixWorld, 0);
+    return e;
+  }
+
+  // a one-off sound at a place: faded and panned from the camera
+  _soundAt(name, x, y, z, gain = 1, rate = 1) {
+    const cam = this.camera.position;
+    const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z;
+    const d = Math.hypot(dx, dy, dz);
+    const near = 1 / (1 + (d / 12) * (d / 12));
+    if (near < 0.03) return;
+    const right = this._ear().right;
+    this.game.sound.play(name, gain * near, rate * (0.96 + Math.random() * 0.08), d > 0.01 ? ((dx * right.x + dy * right.y + dz * right.z) / d) * 0.8 : 0);
+  }
+
+  // sounds that come from what things do, not from knocks: the lift's
+  // clicking chain, boost strips
+  _eventSounds(dt) {
+    const cam = this.camera.position;
+    // the lift: a click for each section going past, near the camera
+    if (this.laps > 1) {
+      this.liftClick = (this.liftClick || 0) - dt;
+      if (this.liftClick <= 0) {
+        this.liftClick = 0.11;
+        let best = null, bd = 30;
+        for (const r of this.race.racers) {
+          if (!r.ride) continue;
+          const b = r.ball;
+          const d = Math.hypot(b.px - cam.x, b.py - cam.y, b.pz - cam.z);
+          if (d < bd) { bd = d; best = b; }
+        }
+        if (best) this._soundAt('click', best.px, best.py, best.pz, 0.5);
+      }
+    }
+    // boost strips: a zoop as a marble arrives on one
+    const lp = this.lastPiece || (this.lastPiece = new Map());
+    for (const r of this.race.racers) {
+      if (lp.get(r) === r.piece) continue;
+      lp.set(r, r.piece);
+      const p = this.track.route[r.piece];
+      if (p && p.boost) this._soundAt('zoop', r.ball.px, r.ball.py, r.ball.pz, 0.5);
+    }
   }
 
   _featureLines() {
@@ -526,6 +590,8 @@ function escapeHtml(s) {
 }
 
 const _v = new THREE.Vector3();
+// how bright each material rolls
+const BRIGHT = { steel: 1.3, crystal: 1.15, glass: 1.05, stone: 0.9, brick: 0.95, shell: 0.85, wood: 0.7, rubber: 0.5 };
 const _w = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _probe = { px: 0, py: 0, pz: 0, r: 0.18, id: -55 };

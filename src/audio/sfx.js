@@ -1,0 +1,154 @@
+// The sound palette, synthesised once when sound starts: every marble
+// material, every track surface and every obstacle has its own voice, made
+// from decaying resonant modes (what a struck object rings at) plus a
+// short noise transient (the contact itself). A few variants of each, so
+// repeated hits never sound machine-made.
+//
+//   marble voices  glass clink, crystal ring, steel clank, rubber thup,
+//                  wood tok, stone clack, shell pock, brick clatter
+//   surfaces       plastic thunk, glass tink, metal clang
+//   obstacles      bumper boing, peg ticks tuned to a pentatonic scale,
+//                  windmill whap, wrecking-ball bong, door clunk, drain
+//                  gulp, lift click, boost zoop, slime blorp
+
+const TAU = Math.PI * 2;
+
+function rng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+
+// sum of decaying sines: [{f, d, g}] (frequency Hz, decay s, gain)
+function modes(sr, dur, list, r, opts = {}) {
+  const n = Math.floor(sr * dur);
+  const out = new Float32Array(n);
+  const jitter = opts.jitter ?? 0.03;
+  for (const m of list) {
+    const f = m.f * (1 + (r() - 0.5) * 2 * jitter);
+    const ph = r() * TAU;
+    const g = m.g * (0.85 + r() * 0.3);
+    const k = 1 / (m.d * sr);
+    const w = (TAU * f) / sr;
+    for (let i = 0; i < n; i++) out[i] += g * Math.sin(w * i + ph) * Math.exp(-i * k);
+  }
+  // 1 ms attack (no click from the sine start)
+  const a = Math.floor(sr * 0.001);
+  for (let i = 0; i < a && i < n; i++) out[i] *= i / a;
+  return out;
+}
+
+// filtered noise burst: one-pole low-pass and high-pass, exponential decay
+function burst(sr, dur, decay, lp, hp, r, gain = 1) {
+  const n = Math.floor(sr * dur);
+  const out = new Float32Array(n);
+  const al = Math.exp((-TAU * lp) / sr);
+  const ah = Math.exp((-TAU * hp) / sr);
+  let l = 0, hpPrev = 0, hpOut = 0;
+  for (let i = 0; i < n; i++) {
+    const x = r() * 2 - 1;
+    l = (1 - al) * x + al * l;
+    hpOut = ah * (hpOut + l - hpPrev);
+    hpPrev = l;
+    out[i] = hpOut * gain * Math.exp(-i / (decay * sr));
+  }
+  return out;
+}
+
+// a sine sweeping f0 -> f1 (exponentially) with a decay; harm adds a
+// little brightness (2nd and 3rd harmonics)
+function chirp(sr, dur, f0, f1, decay, r, harm = 0, wob = 0, wobF = 18) {
+  const n = Math.floor(sr * dur);
+  const out = new Float32Array(n);
+  let ph = r() * TAU;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const u = t / dur;
+    const f = f0 * Math.pow(f1 / f0, u) * (1 + wob * Math.sin(TAU * wobF * t));
+    ph += (TAU * f) / sr;
+    const s = Math.sin(ph) + harm * 0.5 * Math.sin(2 * ph) + harm * 0.25 * Math.sin(3 * ph);
+    out[i] = s * Math.exp(-t / decay) * Math.min(1, i / (sr * 0.002));
+  }
+  return out;
+}
+
+function mix(...parts) {
+  const n = Math.max(...parts.map((p) => (p ? p[0].length + (p[2] || 0) : 0)));
+  const out = new Float32Array(n);
+  for (const p of parts) {
+    if (!p) continue;
+    const [a, g = 1, off = 0] = p;
+    for (let i = 0; i < a.length; i++) out[i + off] += a[i] * g;
+  }
+  return out;
+}
+
+function norm(a, peak = 0.9) {
+  let m = 0;
+  for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i]));
+  if (m > 0) for (let i = 0; i < a.length; i++) a[i] *= peak / m;
+  return a;
+}
+
+// each voice: (sr, r) -> Float32Array
+const VOICES = {
+  // ---- marbles, by material
+  glass: (sr, r) => mix([modes(sr, 0.5, [{ f: 3150, d: 0.22, g: 1 }, { f: 5300, d: 0.14, g: 0.6 }, { f: 8100, d: 0.08, g: 0.35 }], r)], [burst(sr, 0.01, 0.003, 9000, 2000, r), 0.6]),
+  crystal: (sr, r) => mix([modes(sr, 0.7, [{ f: 4200, d: 0.35, g: 1 }, { f: 6900, d: 0.22, g: 0.5 }, { f: 10100, d: 0.12, g: 0.3 }], r)], [burst(sr, 0.01, 0.003, 11000, 3000, r), 0.5]),
+  steel: (sr, r) => mix([modes(sr, 0.9, [{ f: 1720, d: 0.5, g: 1 }, { f: 4050, d: 0.35, g: 0.55 }, { f: 6980, d: 0.2, g: 0.35 }, { f: 9800, d: 0.12, g: 0.2 }], r, { jitter: 0.02 })], [burst(sr, 0.012, 0.003, 10000, 1500, r), 0.8]),
+  rubber: (sr, r) => mix([modes(sr, 0.12, [{ f: 180, d: 0.05, g: 1 }, { f: 340, d: 0.03, g: 0.4 }], r, { jitter: 0.08 })], [burst(sr, 0.04, 0.012, 800, 60, r), 0.9]),
+  wood: (sr, r) => mix([modes(sr, 0.2, [{ f: 620, d: 0.07, g: 1 }, { f: 1530, d: 0.04, g: 0.45 }, { f: 2650, d: 0.025, g: 0.2 }], r, { jitter: 0.06 })], [burst(sr, 0.015, 0.004, 4000, 800, r), 0.6]),
+  stone: (sr, r) => mix([modes(sr, 0.2, [{ f: 1250, d: 0.06, g: 1 }, { f: 2900, d: 0.04, g: 0.5 }, { f: 4800, d: 0.02, g: 0.3 }], r, { jitter: 0.05 })], [burst(sr, 0.02, 0.006, 7000, 1500, r), 0.9]),
+  shell: (sr, r) => mix([modes(sr, 0.15, [{ f: 1350, d: 0.05, g: 1 }, { f: 2600, d: 0.03, g: 0.4 }], r, { jitter: 0.06 })], [burst(sr, 0.02, 0.006, 3000, 600, r), 0.7]),
+  brick: (sr, r) => {
+    // plastic bricks rattle: a few little clicks, not one
+    const one = () => mix([modes(sr, 0.05, [{ f: 2600, d: 0.02, g: 1 }, { f: 4100, d: 0.015, g: 0.6 }], r, { jitter: 0.1 })], [burst(sr, 0.008, 0.002, 9000, 2500, r), 0.7]);
+    return mix([one(), 1, 0], [one(), 0.7, Math.floor(sr * (0.007 + r() * 0.004))], [one(), 0.45, Math.floor(sr * (0.015 + r() * 0.006))]);
+  },
+  // ---- track surfaces
+  plastic: (sr, r) => mix([modes(sr, 0.16, [{ f: 210, d: 0.06, g: 1 }, { f: 520, d: 0.04, g: 0.5 }, { f: 1300, d: 0.02, g: 0.25 }], r, { jitter: 0.08 })], [burst(sr, 0.025, 0.007, 2000, 120, r), 0.8]),
+  glassTrack: (sr, r) => mix([modes(sr, 0.4, [{ f: 1900, d: 0.18, g: 0.7 }, { f: 3700, d: 0.12, g: 0.45 }, { f: 6100, d: 0.06, g: 0.2 }], r)], [burst(sr, 0.01, 0.003, 9000, 2500, r), 0.6]),
+  metal: (sr, r) => mix([modes(sr, 0.7, [{ f: 880, d: 0.4, g: 0.8 }, { f: 2380, d: 0.25, g: 0.5 }, { f: 5200, d: 0.12, g: 0.3 }], r, { jitter: 0.02 })], [burst(sr, 0.012, 0.003, 9000, 1500, r), 0.7]),
+  // ---- obstacles
+  boing: (sr, r) => mix([chirp(sr, 0.35, 560, 250, 0.16, r, 0.3, 0.05, 22)], [modes(sr, 0.3, [{ f: 610, d: 0.12, g: 0.4 }, { f: 905, d: 0.08, g: 0.25 }], r)], [burst(sr, 0.02, 0.005, 3000, 300, r), 0.6]),
+  whap: (sr, r) => mix([modes(sr, 0.15, [{ f: 110, d: 0.07, g: 1 }, { f: 260, d: 0.04, g: 0.4 }], r, { jitter: 0.1 })], [burst(sr, 0.09, 0.035, 1400, 300, r), 0.9]),
+  bong: (sr, r) => mix([modes(sr, 1.6, [{ f: 92, d: 1.1, g: 1 }, { f: 241, d: 0.75, g: 0.6 }, { f: 433, d: 0.5, g: 0.4 }, { f: 690, d: 0.3, g: 0.25 }, { f: 1180, d: 0.15, g: 0.15 }], r, { jitter: 0.02 })], [burst(sr, 0.03, 0.008, 3000, 200, r), 0.8]),
+  clunk: (sr, r) => mix([modes(sr, 0.25, [{ f: 140, d: 0.12, g: 1 }, { f: 420, d: 0.06, g: 0.5 }, { f: 980, d: 0.03, g: 0.2 }], r, { jitter: 0.05 })], [burst(sr, 0.05, 0.015, 1500, 100, r), 1]),
+  gulp: (sr, r) => mix([chirp(sr, 0.16, 900, 300, 0.07, r)], [chirp(sr, 0.09, 420, 1250, 0.04, r), 0.7, Math.floor(sr * 0.07)]),
+  click: (sr, r) => mix([burst(sr, 0.008, 0.002, 12000, 3000, r)], [modes(sr, 0.04, [{ f: 3500, d: 0.015, g: 0.5 }], r)]),
+  zoop: (sr, r) => chirp(sr, 0.32, 300, 1800, 0.22, r, 0.8),
+  blorp: (sr, r) => mix([chirp(sr, 0.22, 120, 420, 0.12, r, 0.2, 0.08, 9)], [burst(sr, 0.1, 0.05, 600, 60, r), 0.4]),
+};
+
+// plinko pegs: a pentatonic xylophone (C6 upward), one voice per note
+const PEG_NOTES = [1047, 1175, 1319, 1568, 1760, 2093, 2349, 2637];
+
+export function buildVoices(ctx) {
+  const sr = ctx.sampleRate;
+  const make = (fn, k) => {
+    const list = [];
+    for (let v = 0; v < k; v++) {
+      const data = norm(fn(sr, rng(1234 + v * 7919 + fn.length * 31)), 0.85);
+      const buf = ctx.createBuffer(1, data.length, sr);
+      buf.copyToChannel(data, 0);
+      list.push(buf);
+    }
+    return list;
+  };
+  const out = {};
+  for (const [k, fn] of Object.entries(VOICES)) out[k] = make(fn, k === 'bong' ? 2 : 3);
+  out.peg = PEG_NOTES.map((f, i) => make((s, r) => mix([modes(s, 0.25, [{ f, d: 0.09, g: 1 }, { f: f * 2.76, d: 0.04, g: 0.3 }, { f: f * 5.4, d: 0.02, g: 0.12 }], r, { jitter: 0.004 })], [burst(s, 0.006, 0.0015, 12000, 3000, r), 0.3]), 1)[0]);
+  return out;
+}
+
+// how a marble material sounds and behaves in a knock: voice, hardness
+// (a soft partner damps a hard one's ring), weight (louder thumps)
+export const MATERIAL_VOICE = {
+  glass: { voice: 'glass', hard: 1, weight: 1 },
+  crystal: { voice: 'crystal', hard: 1, weight: 1 },
+  steel: { voice: 'steel', hard: 1.2, weight: 1.6 },
+  rubber: { voice: 'rubber', hard: 0.25, weight: 0.8 },
+  wood: { voice: 'wood', hard: 0.6, weight: 0.7 },
+  stone: { voice: 'stone', hard: 0.9, weight: 1.3 },
+  shell: { voice: 'shell', hard: 0.5, weight: 0.5 },
+  brick: { voice: 'brick', hard: 0.7, weight: 0.7 },
+};
