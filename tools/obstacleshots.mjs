@@ -1,11 +1,11 @@
 // One of the knockout and the order-shakers in a race (track/obstacles.js):
 // wait for the pack to reach it, then pictures from beside it every SHOT_MS.
-//   node tools/obstacleshots.mjs <kickback|cannon|whirlpool|seesaw|trampoline> [out-prefix] [seed] [theme]
+//   node tools/obstacleshots.mjs <kickback|cannon|whirlpool|seesaw|trampoline> [out-prefix] [seed] [theme] [scene]
 //   (env N, SHOT_MS, DPR, W, H, DIST, UP, AZ: camera distance, height, turn)
 import { chromium } from 'playwright';
-const [type = 'kickback', out = 'shots/obs', seed = 'ob1', theme = ''] = process.argv.slice(2);
+const [type = 'kickback', out = 'shots/obs', seed = 'ob1', theme = '', scene = ''] = process.argv.slice(2);
 const URL0 = `http://localhost:${process.env.PORT || 5270}/?shot`;
-const dog = setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 175000);
+const dog = setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, +(process.env.DOG || 175) * 1000);
 const browser = await chromium.launch({ args: ['--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await (await browser.newContext({ viewport: { width: +(process.env.W || 1280), height: +(process.env.H || 800) }, deviceScaleFactor: +(process.env.DPR || 1) })).newPage();
 const logs = [];
@@ -17,7 +17,7 @@ try {
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL0);
   await page.waitForFunction(() => window.mr?.game);
-  await ev(async ([seed, theme]) => {
+  await ev(async ([seed, theme, scene]) => {
     const { game } = window.mr;
     const { makeMarble } = await import('/src/marbles/catalog.js');
     const p = game.store.addProfile('Leo', '#2ec4f1');
@@ -25,9 +25,9 @@ try {
     game.store.addMarble(p, a);
     game.store.setSetting('camera', 'tv');
     const t = game.store.addTrack(p, { id: 't1', seed, name: 'Test', owner: 'Leo', length: 'medium', created: Date.now(), best: null });
-    game.startRace({ profile: p, track: t, picked: [a], count: 10, length: 'medium', theme: theme || null });
-  }, [seed, theme]);
-  await page.waitForFunction(() => window.mr.game.raceStage?.race?.state === 'running', null, { timeout: 60000 });
+    game.startRace({ profile: p, track: t, picked: [a], count: 10, length: 'medium', theme: theme || null, scene: scene || null });
+  }, [seed, theme, scene]);
+  await page.waitForFunction(() => window.mr.game.raceStage?.race?.state === 'running', null, { timeout: 150000 });
   await ev(() => { document.getElementById('ui').style.visibility = 'hidden'; });
   const found = await ev((type) => !!window.mr.game.raceStage.track.all.find((p) => p.type === type), type);
   if (!found) throw new Error(`no ${type} on ${seed}`);

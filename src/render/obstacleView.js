@@ -818,6 +818,8 @@ function trampolines(view, p, H) {
         ),
       );
       s.position.set(sx * (pd.half[0] - 0.3), -th, sz * (pd.half[1] - 0.3));
+      // (where along the box it stands: its foot is on the sloping floor there)
+      s.userData.a = pd.a + sx * (pd.half[0] - 0.3);
       g.add(s);
       springs.push(s);
     }
@@ -827,9 +829,9 @@ function trampolines(view, p, H) {
     update: () => {
       for (const { g, pd, springs } of pads) {
         g.position.set(pd.c[0], pd.c[1], pd.c[2]);
-        // springs stretch down to their (fixed) feet
-        const st = 1.2 + (pd.c[1] - p._world(pd.a, 0, pd.y)[1]);
-        for (const s of springs) s.scale.y = Math.max(0.3, st);
+        // springs reach down to the sloping floor, stretching as it bobs
+        // (they hang along the pad's tilt, 14 degrees off upright)
+        for (const s of springs) s.scale.y = Math.max(0.3, (pd.c[1] - p.padT - (p.O[1] + p.floorY(s.userData.a))) / 0.97);
       }
     },
   });
