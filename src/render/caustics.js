@@ -12,7 +12,8 @@
 //   bubbles            the same, with dark specks (bubbles knock light aside)
 //   coloured insides   cat's eye, swirl, core, treasure, helix, smoke: the spot
 //                      carries their colours and turns as the marble rolls
-//   ink                a rainbow (or palette) swirl
+//   ink                blobs of rainbow (or palette) ink with clear gaps,
+//                      stacked like stained glass through the whole marble
 //   rainbow shells     rainbow rings
 //   opal               a pastel shimmer
 //   glitter            sparkles that glint as the marble turns
@@ -22,6 +23,11 @@
 //   frosted            no focus at all: a soft, wide glow through the shadow
 //   glowing finishes   a pool of the marble's own light round it, sun or no sun
 //   painted, pearl, metal, bricks: no caustic (just their shadow)
+// The insides are cast through the whole marble, not one slice of it, and
+// upside down (a ball lens turns the picture over); inks, smoke, aurora and
+// opal stack along the light like layers of coloured glass. Where the
+// insides bend light together they throw bright threads, a little apart for
+// each colour, that slide and churn as the marble rolls.
 // No caustic for a marble in shade (no sun reaches it). Weaker at night
 // (moonlight), strong under the harsh space sun, bigger for big marbles.
 // The beam stops at the surface the marble is on, so it never shines
@@ -53,6 +59,7 @@ export const LENS = {
   uLensSun: { value: new THREE.Vector3(0, 1, 0) }, // toward the sun
   uLensSunCol: { value: new THREE.Color(1, 1, 1) }, // sun colour * intensity
   uLensLUT: { value: null },
+  uLensNoise: { value: null }, // smooth 3D noise (noiseTexture)
 };
 
 function lutTexture() {
@@ -66,6 +73,35 @@ function lutTexture() {
   t.generateMipmaps = false;
   t.needsUpdate = true;
   LENS.uLensLUT.value = t;
+  return t;
+}
+
+// Smooth 3D noise from a small 2D texture (the usual trick: each texel
+// holds its own random value and the next slice's, the slices offset by
+// (37, 17)): two noises per read, far cheaper than noise worked out in the
+// shader. What the insides' ink, smoke and light-threads are made of.
+function noiseTexture() {
+  if (LENS.uLensNoise.value) return LENS.uLensNoise.value;
+  const N = 256;
+  let seed = 20261203;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 24);
+  const A = new Uint8Array(N * N), B = new Uint8Array(N * N);
+  for (let k = 0; k < N * N; k++) { A[k] = rnd(); B[k] = rnd(); }
+  const data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const o = (y * N + x) * 4, k = y * N + x, k2 = ((y + 17) % N) * N + ((x + 37) % N);
+      data[o] = A[k];
+      data[o + 1] = A[k2];
+      data[o + 2] = B[k];
+      data[o + 3] = B[k2];
+    }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  LENS.uLensNoise.value = t;
   return t;
 }
 
@@ -87,7 +123,17 @@ uniform vec4 uGlowC[GLOW_MAX];
 uniform vec3 uLensSun;
 uniform vec3 uLensSunCol;
 uniform sampler2D uLensLUT;
+uniform sampler2D uLensNoise;
 varying vec3 vLensWorld;
+// two smooth noises (0..1) at x, features a unit apart (noiseTexture)
+vec2 lensNoise(vec3 x) {
+  vec3 p = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 uv = p.xy + vec2(37.0, 17.0) * p.z + f.xy;
+  vec4 t = textureLod(uLensNoise, (uv + 0.5) / 256.0, 0.0);
+  return mix(t.xz, t.yw, f.z);
+}
 
 // rotate v by the inverse of the unit quaternion q (world -> marble)
 vec3 lensRot(vec4 q, vec3 v) {
@@ -102,6 +148,21 @@ float lensHash(vec3 p) {
 }
 vec3 lensHue(float h) {
   return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+}
+// Where a marble's insides bend the light together: a web of bright
+// threads, like sunlight through rippling water (the ridges of a smooth
+// noise, two sizes). Each colour's threads lie a hair to one side of the
+// next (a neighbouring level of the same noise), so they're rainbow-edged,
+// as when blue bends more than red. Taken in the marble's own space, so it
+// churns and slides as the marble tumbles.
+vec3 lensWeb(vec3 p) {
+  float n1 = lensNoise(p).x;
+  float n2 = lensNoise(p * 2.13 + 1.7).y;
+  vec3 a = 1.0 - abs(2.0 * (n1 + vec3(-0.02, 0.0, 0.02)) - 1.0);
+  vec3 b = 1.0 - abs(2.0 * (n2 + vec3(-0.02, 0.0, 0.02)) - 1.0);
+  a *= a; a *= a; a *= a; a *= a;
+  b *= b; b *= b; b *= b; b *= b;
+  return a + 0.7 * b;
 }
 
 // figures (treasure marbles), flat in the marble's xy plane
@@ -129,7 +190,9 @@ float lensMoon(vec2 p) {
 // space: a colour (above 1 for glints). Clear glass passes white; the
 // insides colour it - so a marble's shadow carries its insides, like
 // stained glass.
-vec3 lensInside(int i, vec3 m, vec3 Lm) {
+// c: half the length of the light's path through the marble here - inks
+// and the like (a medium filling it) are taken in three layers along it.
+vec3 lensInside(int i, vec3 m, vec3 Lm, float c) {
   vec4 A = uLensA[i], B = uLensB[i], C = uLensC[i], D = uLensD[i];
   int kind = int(A.w + 0.5);
   float sc = C.w, tw = D.w;
@@ -164,14 +227,25 @@ vec3 lensInside(int i, vec3 m, vec3 Lm) {
     float rib = smoothstep(0.05, 0.55, s) * smoothstep(0.1, 0.3, rxz);
     return mix(mix(W, c * 1.3, rib), D.rgb * 1.2, smoothstep(0.2, 0.08, rxz));
   }
-  if (kind == ${INTERIORS.ink}) { // ink fills it: a swirl of rainbow (or the palette)
-    float hue = fract(ang / 6.2832 * 2.0 + r * 1.3 + m.y * 0.7 + sin(m.x * 3.0) * 0.1);
-    vec3 c = lensHue(hue);
-    if (tw > 0.5) {
-      float h4 = hue * 4.0;
-      c = h4 < 1.0 ? mix(A.rgb, B.rgb, h4) : h4 < 2.0 ? mix(B.rgb, C.rgb, h4 - 1.0) : h4 < 3.0 ? mix(C.rgb, D.rgb, h4 - 2.0) : mix(D.rgb, A.rgb, h4 - 3.0);
+  if (kind == ${INTERIORS.ink}) { // ink: blobs of colour in clear glass, in 3D
+    // the light crosses three layers of it, each colouring it in turn
+    // (like stacked coloured glass): the picture is all of the inside, and
+    // changes shape - not just turns - as the marble rolls
+    vec3 acc = W;
+    for (int k = 0; k < 3; k++) {
+      vec3 p = m + Lm * (c * 0.6 * float(k - 1));
+      vec2 wv = lensNoise(p * 1.1 + vec3(3.1, 1.7, 5.9)) - 0.5;
+      vec2 n = lensNoise(p * (1.2 + 0.25 * sc) + vec3(wv.x, wv.y, wv.x - wv.y) * 1.5 + 7.3);
+      float ink = smoothstep(0.36, 0.52, n.x);
+      float hue = fract(n.y * 2.6 + p.y * 0.25);
+      vec3 col = lensHue(hue);
+      if (tw > 0.5) {
+        float h4 = hue * 4.0;
+        col = h4 < 1.0 ? mix(A.rgb, B.rgb, h4) : h4 < 2.0 ? mix(B.rgb, C.rgb, h4 - 1.0) : h4 < 3.0 ? mix(C.rgb, D.rgb, h4 - 2.0) : mix(D.rgb, A.rgb, h4 - 3.0);
+      }
+      acc *= mix(W, col * 1.2, ink * 0.9);
     }
-    return c * 1.4;
+    return acc;
   }
   if (kind == ${INTERIORS.galaxy}) { // galaxy: spiral arms, a pale heart, stars
     float arm = cos(2.0 * (ang - log(rxz + 0.05) * 2.6));
@@ -185,9 +259,14 @@ vec3 lensInside(int i, vec3 m, vec3 Lm) {
     float cr = abs(sin(q2.x * 2.1 + sin(q2.y * 1.7) * 1.4) * sin(q2.y * 2.3 + sin(q2.x * 1.3)));
     return mix(B.rgb, A.rgb, smoothstep(0.0, 0.7, r)) * (0.5 + 1.6 * smoothstep(0.14, 0.0, cr));
   }
-  if (kind == ${INTERIORS.opal}) { // opal: a pastel shimmer
-    float hue = fract(r * 2.2 + m.y * 0.6 + sin(ang * 3.0) * 0.1);
-    return mix(W, lensHue(hue), 0.5) * 1.15;
+  if (kind == ${INTERIORS.opal}) { // opal: a pastel shimmer, in layers
+    vec3 acc = W;
+    for (int k = 0; k < 3; k++) {
+      vec3 p = m + Lm * (c * 0.6 * float(k - 1));
+      float hue = fract(length(p) * 2.2 + p.y * 0.6 + lensNoise(p * 1.2 + 0.8).x * 1.2);
+      acc *= mix(W, lensHue(hue) * 1.05, 0.3);
+    }
+    return acc;
   }
   if (kind == ${INTERIORS.core}) { // a coloured ball in the middle
     float rr = 0.5 * sc;
@@ -207,9 +286,14 @@ vec3 lensInside(int i, vec3 m, vec3 Lm) {
     float glint = step(0.55, lensHash(cell)) * smoothstep(0.26, 0.04, length(fract(g) - 0.5));
     return vec3(0.8) + glint * 4.0 * mix(A.rgb, B.rgb, lensHash(cell + 1.7));
   }
-  if (kind == ${INTERIORS.aurora}) { // aurora: coloured curtains
-    float s = sin(m.x * 3.0 + m.z * 1.7 + sin(m.y * 2.0));
-    return mix(A.rgb, B.rgb, m.y * 0.5 + 0.5) * (0.35 + 1.3 * smoothstep(0.3, 0.95, s));
+  if (kind == ${INTERIORS.aurora}) { // aurora: coloured curtains, in layers
+    vec3 acc = W;
+    for (int k = 0; k < 3; k++) {
+      vec3 p = m + Lm * (c * 0.6 * float(k - 1));
+      float s = sin(p.x * 3.0 + p.z * 1.7 + sin(p.y * 2.0) + (lensNoise(p * 1.0 + 2.3).y - 0.5) * 3.0);
+      acc *= mix(vec3(0.72), mix(A.rgb, B.rgb, p.y * 0.5 + 0.5) * 1.25, smoothstep(0.3, 0.95, s));
+    }
+    return acc;
   }
   if (kind == ${INTERIORS.snow}) { // snow globe: falling flakes, the little tree
     vec3 g = m * 7.0 + 5.0;
@@ -226,9 +310,13 @@ vec3 lensInside(int i, vec3 m, vec3 Lm) {
     float rung = smoothstep(0.05, 0.0, abs(fract(m.y * 3.0) - 0.5) - 0.42) * step(rxz, 0.35);
     return mix(mix(W, C.rgb * 1.2, rung * 0.7), (d1 < d2 ? A.rgb : B.rgb) * 1.3, strand);
   }
-  if (kind == ${INTERIORS.smoke}) { // smoke: soft wisps of colour
-    float n = sin(m.x * 4.1 + sin(m.y * 3.3)) * sin(m.z * 3.7 + m.y * 2.0);
-    return mix(W, mix(A.rgb, B.rgb, n * 0.5 + 0.5) * 1.2, 0.7);
+  if (kind == ${INTERIORS.smoke}) { // smoke: soft wisps of colour, in layers
+    vec3 acc = W;
+    for (int k = 0; k < 3; k++) {
+      vec2 n = lensNoise((m + Lm * (c * 0.6 * float(k - 1))) * 1.1 + 0.8);
+      acc *= mix(W, mix(A.rgb, B.rgb, n.y) * 1.1, 0.6 * smoothstep(0.3, 0.72, n.x));
+    }
+    return acc;
   }
   if (kind == ${INTERIORS.shells}) { // rainbow shells: rings of colour
     float ring = 1.0 - smoothstep(0.05, 0.16, abs(fract(r * (2.0 + sc)) - 0.5));
@@ -269,10 +357,25 @@ vec3 lensLight(vec3 P, vec3 N) {
       float pr = rho / wp;
       float disc = smoothstep(1.0, 0.7, pr);
       vec4 q = uLensQ[i];
-      vec3 filt = pr < 1.05 ? lensInside(i, lensRot(q, o / (R * wp)), lensRot(q, -L)) : vec3(1.0);
-      // clear glass: mostly the focus; insides: mostly their picture
       bool inner = uLensA[i].w > 0.5;
-      vec3 light = filt * (I * (inner ? 0.4 : 1.0) + disc * (inner ? 1.15 : 0.2));
+      vec3 filt = vec3(1.0);
+      if (pr < 1.05) {
+        vec3 mp = o / (R * wp);
+        // a ball lens turns the picture over, and stretches it toward the
+        // edge: what lands here came through the far side of the marble
+        vec3 Lm = lensRot(q, -L);
+        vec3 mm = lensRot(q, -mp * (1.0 + 0.3 * dot(mp, mp)));
+        if (inner) {
+          filt = lensInside(i, mm, Lm, sqrt(max(0.0, 1.0 - dot(mm, mm))));
+          // and bright threads where the insides bend it together, in the
+          // light's own colour
+          vec3 web = lensWeb(mm * 1.45 + vec3(0.53, 2.71, 1.37));
+          filt *= 1.0 + web * (1.7 * smoothstep(1.0, 0.5, pr));
+        }
+      }
+      // clear glass: mostly the focus; insides: mostly their picture - as
+      // light, brighter than the track round it
+      vec3 light = filt * (I * (inner ? 0.5 : 1.0) + disc * (inner ? 1.45 : 0.2));
       // the beam fades out where the surface under the marble should be
       float end = smoothstep(tz.w, tz.w - 0.35, z);
       sum += tz.rgb * light * end;
@@ -309,6 +412,7 @@ if (uLensN + uGlowN > 0) {
 export function injectCaustics(sh) {
   if (!sh.fragmentShader.includes('#include <lights_physical_fragment>')) return;
   lutTexture();
+  noiseTexture();
   Object.assign(sh.uniforms, LENS);
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vLensWorld;')
@@ -380,6 +484,7 @@ const _sph = new THREE.Sphere();
 // centre before it meets the surface below, in radii; 0 = none) }.
 export function updateCaustics(items, env, camera) {
   lutTexture();
+  noiseTexture();
   LENS.uLensSun.value.copy(env.sunDir);
   LENS.uLensSunCol.value.copy(env.sun.color).multiplyScalar(env.sun.intensity);
   const cam = camera.position;

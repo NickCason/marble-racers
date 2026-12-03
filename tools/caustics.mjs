@@ -1,6 +1,6 @@
 // Caustic check: glass marbles on studio pedestals (a lineup, then close-ups
 // one by one), and a race close-up.
-//   node tools/caustics.mjs out-prefix [studio|race|both] [seed]
+//   node tools/caustics.mjs out-prefix [studio|race|close|pen|both] [seed]   (env SKINS, SK, CLOSE, SCENE, THEME, K, LOOSE, BOOST)
 import { chromium } from 'playwright';
 const [out = 'shots/caus', what = 'both', seed = 'g6'] = process.argv.slice(2);
 const URL0 = process.env.URL || `http://localhost:${process.env.PORT || 5270}/`;
@@ -20,7 +20,7 @@ try {
   await page.goto(URL0 + '?shot', { timeout: 30000 });
   await page.waitForFunction(() => window.mr?.game);
   await page.waitForTimeout(800);
-  await ev((a) => { window.__SCENE = a[0]; window.__THEME = a[1]; if (a[2]) window.__SK = a[2]; window.__K = a[3]; }, [process.env.SCENE || '', process.env.THEME || '', process.env.SK || '', process.env.K || '5']);
+  await ev((a) => { window.__SCENE = a[0]; window.__THEME = a[1]; if (a[2]) window.__SK = a[2]; window.__K = a[3]; window.__LOOSE = a[4]; }, [process.env.SCENE || '', process.env.THEME || '', process.env.SK || '', process.env.K || '5', !!process.env.LOOSE]);
   if (what !== 'race' && what !== 'close' && what !== 'pen') {
     await ev(async (skins) => {
       const { game } = window.mr;
@@ -92,10 +92,11 @@ try {
           const b = v.racer.ball;
           const p = s.track.route[v.racer.piece];
           const sp = Math.hypot(b.vx, b.vy, b.vz);
-          if (!p || p.type !== 'channel' || p.material === 'glass' || !b.inContact || v.light < 0.95 || sp < 1.5 || b.gny < 0.8) continue;
+          const loose = !!window.__LOOSE; // (LOOSE=1: take a spot sooner)
+          if (!p || p.type !== 'channel' || p.material === 'glass' || !b.inContact || v.light < (loose ? 0.8 : 0.95) || sp < (loose ? 0.8 : 1.5) || b.gny < (loose ? 0.6 : 0.8)) continue;
           if (s.race.t < 5) continue;
           let lonely = true;
-          for (const o of s.views) if (o !== v && Math.hypot(o.racer.ball.px - b.px, o.racer.ball.py - b.py, o.racer.ball.pz - b.pz) < 2.2) lonely = false;
+          for (const o of s.views) if (o !== v && Math.hypot(o.racer.ball.px - b.px, o.racer.ball.py - b.py, o.racer.ball.pz - b.pz) < (loose ? 1.4 : 2.2)) lonely = false;
           if (!lonely) continue;
           window.__pick = v.racer.name;
           window.__done.add(v.racer.name);
