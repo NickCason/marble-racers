@@ -180,6 +180,11 @@ export class Director {
     } else {
       this._tv(dt, r, pack);
     }
+    // no looking up through solid track at the marble
+    if (r && !this.intro && this.mode !== 'free' && this.mode !== 'pov' && !this._clearPiece(r)) {
+      const b = r.ball;
+      if (this.wantPos.y < b.py + 0.6) this.wantPos.y = b.py + 0.6;
+    }
     // ease toward the wanted pose (pov is tighter)
     const kp = this.mode === 'pov' && !this.intro ? 1 - Math.exp(-dt * 18) : this.snap ? 1 : 1 - Math.exp(-dt * (this.shot?.ease ?? 4));
     const kl = this.mode === 'pov' && !this.intro ? 1 - Math.exp(-dt * 14) : this.snap ? 1 : 1 - Math.exp(-dt * 7);
@@ -187,6 +192,8 @@ export class Director {
     this.look.lerp(this.wantLook, kl);
     this.snap = false;
     if (this.mode !== 'pov' || this.intro) this._unclip(this.pos);
+    // (and not pushed out underneath it either)
+    if (r && !this.intro && this.mode !== 'free' && this.mode !== 'pov' && !this._clearPiece(r) && this.pos.y < r.ball.py + 0.4) this.pos.y = r.ball.py + 0.4;
     this.camera.position.copy(this.pos);
     this.camera.lookAt(this.look);
     this._applyFov(dt);
@@ -376,6 +383,14 @@ export class Director {
     return true;
   }
 
+  // is the marble on something you can see through (a glass tube, the
+  // tumbler, a glass-walled bowl)? only then may the camera look up at it
+  // from underneath
+  _clearPiece(r) {
+    const p = this.track.route[r.piece];
+    return !!p && (p.material === 'glass' || p.glassRim === true);
+  }
+
   _cut(r, pack) {
     const tr = this.track;
     const feat = r.feature;
@@ -405,6 +420,10 @@ export class Director {
         const up = kind === 'feature' ? 5 + this._rand() * 3 : 3 + this._rand() * 3;
         shot.pos.set(_pt.x + (hx / hl) * side * off, _pt.y + up, _pt.z + (hz / hl) * side * off);
         shot.s = s;
+        // a post ahead on a steep drop can end up below the marble, looking
+        // up through the track (one-sided channels don't block the probe
+        // from below): only when it's riding something you can see through
+        if (shot.pos.y < p.y + 0.8 && !this._clearPiece(r)) continue;
         ok = this._clear(shot.pos, p) && this._clear(shot.pos, _v2.set(_pt.x, _pt.y + 0.5, _pt.z));
       }
       if (!ok) shot.kind = kind = 'pack';
