@@ -23,9 +23,9 @@ const tap = async (sel, label) => {
   return true;
 };
 try {
-  await page.goto(`http://localhost:${PORT}/?shot`, { timeout: 30000 });
+  await page.goto(`http://${process.env.HOST || 'localhost'}:${PORT}/?shot`, { timeout: 30000 });
   await page.evaluate(() => localStorage.clear());
-  await page.goto(`http://localhost:${PORT}/?shot`, { timeout: 30000 });
+  await page.goto(`http://${process.env.HOST || 'localhost'}:${PORT}/?shot`, { timeout: 30000 });
   await page.waitForTimeout(2500);
   await shot('1-title');
   await tap('.racer-card.new', 'new racer');

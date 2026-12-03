@@ -18,9 +18,9 @@ const want = (n) => !only || only.some((o) => n.startsWith(o));
 const shot = async (name) => { if (!want(name)) return; await page.screenshot({ path: `${out}-${name}.png` }).catch((e) => console.log('shot fail', e.message)); console.log('shot', name); };
 const ev = (f) => page.evaluate(f).catch((e) => console.log('eval fail', e.message));
 try {
-  await page.goto(`http://localhost:${PORT}/?shot`, { timeout: 30000 });
+  await page.goto(`http://${process.env.HOST || 'localhost'}:${PORT}/?shot`, { timeout: 30000 });
   await page.evaluate(() => localStorage.clear());
-  await page.goto(`http://localhost:${PORT}/?shot`, { timeout: 30000 });
+  await page.goto(`http://${process.env.HOST || 'localhost'}:${PORT}/?shot`, { timeout: 30000 });
   await page.waitForTimeout(1500);
   // a racer with three marbles and a track
   await ev(async () => {
