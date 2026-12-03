@@ -163,6 +163,7 @@ export function marbleMaterial(def, env) {
   // the shader tone-maps for itself: linear into render targets (the glass
   // background, thumbnails), finished colour onto the screen
   mat.onBeforeRender = function (renderer) {
+    this.userData.live = true;
     const u = this.uniforms;
     u.uOut.value = renderer.getRenderTarget() ? 0 : renderer.toneMapping === THREE.NoToneMapping ? 2 : 1;
     u.uExposure.value = renderer.toneMappingExposure;
@@ -171,17 +172,36 @@ export function marbleMaterial(def, env) {
   return mat;
 }
 
+function variantOf(p) {
+  const glass = p.type > 0.5 ? 1 : 0;
+  return { MR_GLASS: glass, MR_PAT: glass ? 0 : p.pat[0], MR_INNER: glass ? p.inner[0] : 0 };
+}
+const variantKey = (d) => `${d.MR_GLASS}:${d.MR_PAT}:${d.MR_INNER}`;
+
+// three.js deletes a program when the last material using it goes away, so
+// a design seen in a thumbnail would compile again in the bag, again in the
+// race... One drawn material per variant is kept (never disposed) to hold
+// its program. Bounded by the number of variants (~60).
+const KEEP = new Map();
+function release(mat) {
+  if (!mat) return;
+  const k = mat.defines && variantKey(mat.defines);
+  if (k && mat.userData.live && !KEEP.has(k)) {
+    KEEP.set(k, mat);
+    return;
+  }
+  mat.dispose();
+}
+
 // write a design into a material's uniforms (no recompiling)
 export function applyDef(mat, def) {
   const p = shaderParams(def);
   const u = mat.uniforms;
   // the kind, pattern and interior are compiled in (see marbleShader.js)
-  const glass = p.type > 0.5 ? 1 : 0;
-  const pat = glass ? 0 : p.pat[0];
-  const inner = glass ? p.inner[0] : 0;
+  const v = variantOf(p);
   const d = mat.defines;
-  if (d.MR_GLASS !== glass || d.MR_PAT !== pat || d.MR_INNER !== inner) {
-    mat.defines = { MR_GLASS: glass, MR_PAT: pat, MR_INNER: inner };
+  if (d.MR_GLASS !== v.MR_GLASS || d.MR_PAT !== v.MR_PAT || d.MR_INNER !== v.MR_INNER) {
+    mat.defines = v;
     mat.needsUpdate = true;
   }
   u.uType.value = p.type;
@@ -227,7 +247,8 @@ export class MarbleView {
     const def = this.def;
     if (this.mesh) {
       this.object.remove(this.mesh);
-      if (this.mat) this.mat.dispose();
+      if (this.voxel) this.mat?.dispose();
+      else release(this.mat);
     }
     if (def.type === 'bricks') {
       const f = def.finish || {};
@@ -253,7 +274,15 @@ export class MarbleView {
     this.def = def;
     if (rebuild) this._build();
     else {
-      applyDef(this.mat, def);
+      // a new kind / pattern / interior is another program: switch to a
+      // fresh material so the old one (and its program) can be kept
+      const want = variantOf(shaderParams(def));
+      if (variantKey(want) !== variantKey(this.mat.defines)) {
+        const old = this.mat;
+        this.mat = marbleMaterial(def, this.env);
+        this.mesh.material = this.mat;
+        release(old);
+      } else applyDef(this.mat, def);
       this.mesh.layers.set(def.type === 'glass' ? GLASS_LAYER : 0);
     }
     this.mesh.quaternion.copy(q);
@@ -283,7 +312,8 @@ export class MarbleView {
   }
 
   dispose() {
-    if (this.mat) this.mat.dispose();
+    if (this.voxel) this.mat?.dispose();
+    else release(this.mat);
   }
 }
 
