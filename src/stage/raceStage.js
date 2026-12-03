@@ -182,20 +182,45 @@ export class RaceStage {
     }
   }
 
-  begin() {
+  async begin() {
     if (this.disposed) return;
-    const { game, cfg } = this;
+    const { cfg } = this;
     this.ready = true;
-    if (cfg.onReady) cfg.onReady(this);
+    // (swapped in behind a loading splash: it's drawn there first - see
+    // warmUp - and the show starts once that's done)
+    if (cfg.onReady) await cfg.onReady(this);
+    if (this.disposed) return;
     if (this.building) return this._startBuild();
     this._welcome();
+  }
+
+  // Everything showing and nothing culled, for a few frames behind the
+  // splash: every piece's and marble's buffers, textures and shadow
+  // programs go up to the GPU then. (The build hides it all and shows it
+  // piece by piece; each one's first frame hitched otherwise, the marbles
+  // all at once as the track turned solid.) Returns the undo.
+  warmUp() {
+    const culled = [];
+    this.scene.traverse((o) => {
+      if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.frustumCulled) {
+        o.frustumCulled = false;
+        culled.push(o);
+      }
+    });
+    const hidden = this.views.filter((v) => !v.object.visible);
+    for (const v of hidden) v.object.visible = true;
+    return () => {
+      for (const o of culled) o.frustumCulled = true;
+      for (const v of hidden) v.object.visible = false;
+    };
   }
 
   // the track builds in front of you: a status line while it does
   _startBuild() {
     const { game, cfg } = this;
     const status = h('div', { class: 'build-status' });
-    const title = h('div', { class: 'build-title' }, cfg.ownerName ? `${cfg.ownerName}'s new track` : cfg.build.mode === 'search' ? 'A brand-new track' : this.track.name);
+    // (a brand-new track tested before it's shown already has its name)
+    const title = h('div', { class: 'build-title' }, cfg.ownerName ? `${cfg.ownerName}'s new track` : cfg.build.mode === 'search' && !(cfg.build.validated ?? true) ? 'A brand-new track' : this.track.name);
     game.showScreen(h('div', { class: 'screen build-screen' }, h('div', { class: 'build-card' }, title, status)));
     const snd = game.sound;
     for (const v of this.views) v.object.visible = false;

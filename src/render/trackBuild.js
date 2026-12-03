@@ -9,6 +9,10 @@
 //   print   a track you know: it prints itself solid from the top down, a
 //           bright line where it is forming
 //
+// (Behind a loading splash, either waits - everything hidden, the camera
+// in place - until release(): a brand-new track is tested before it's
+// shown now, so the search goes straight from its last piece to solid.)
+//
 // It drives the build uniforms every track material shares (CUT in
 // render/holo.js), which of the track view's objects are showing, and where
 // the camera wants to be.
@@ -65,11 +69,14 @@ export class TrackBuild {
     this.done = false;
     CUT.uBuildOn.value = 1;
     if (this.mode === 'search') {
-      this.state = 'cycle';
       CUT.uBuildMode.value = 0;
       CUT.uBuildY.value = this.top + 1e3; // all hologram
-      this.onStatus('Building a new track…');
-      this._startPiece();
+      if (this.held) this.state = 'held';
+      else {
+        this.state = 'cycle';
+        this.onStatus('Building a new track…');
+        this._startPiece();
+      }
     } else {
       this.state = this.held ? 'held' : 'sweep';
       this.sweepT = 0;
@@ -157,9 +164,15 @@ export class TrackBuild {
   }
 
   // ---- each frame -----------------------------------------------------
-  // the splash in front is going: print
+  // the splash in front is going: start building (search) or printing
   release() {
     if (this.state !== 'held') return;
+    if (this.mode === 'search') {
+      this.state = 'cycle';
+      this.onStatus('Building a new track…');
+      this._startPiece();
+      return;
+    }
     this.state = 'sweep';
     this.sweepT = 0;
     this.sound.sweep?.(this.sweepDur);

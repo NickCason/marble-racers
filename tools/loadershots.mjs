@@ -49,7 +49,8 @@ try {
       if (L && L.classList.contains('off')) mark('splash fading');
       if (window.__marks['splash on'] && !L) mark('splash gone');
       const s = game.raceStage;
-      if (s && s.build && s.build.state === 'sweep') mark('printing');
+      if (s && s.build && s.build.state === 'cycle') mark('hologram build');
+      if (s && s.build && s.build.state === 'sweep') mark('turning solid');
       if (s && s.phase === 'intro') mark('intro');
       if (!window.__marks.intro) requestAnimationFrame(poll);
     };
@@ -67,15 +68,22 @@ try {
     await page.screenshot({ path: `${out}-${k++}.png` });
   }
   await page.waitForFunction(() => window.__marks['splash fading'], null, { timeout: 90000, polling: 50 });
-  for (const at of [0.25, 1.4, 3.0]) {
-    await page.waitForTimeout(at === 0.25 ? 250 : at === 1.4 ? 1150 : 1600);
+  for (const at of [0.25, 1.4, 3.0, 5.0, 7.0]) {
+    await page.waitForTimeout({ 0.25: 250, 1.4: 1150, 3.0: 1600, 5.0: 2000, 7.0: 2000 }[at]);
     await page.screenshot({ path: `${out}-${k++}.png` });
   }
   await page.waitForFunction(() => window.__marks.intro, null, { timeout: 60000, polling: 100 });
+  await page.waitForTimeout(2500);
   const r = await ev(() => ({ marks: window.__marks, long: window.__long, timings: window.mr.game.raceStage.timings }));
   console.log('race build timings (ms into the stage):', JSON.stringify(r.timings));
   console.log('marks (ms after Race):', JSON.stringify(r.marks));
   const total = r.long.reduce((s, x) => s + x[1], 0);
+  // and once the splash is gone (the build animation playing): any long
+  // tasks then are visible hitches
+  const gone = (r.marks['splash gone'] ?? 1e9) + (await ev(() => window.__t0));
+  const after = r.long.filter((x) => x[0] > gone);
+  const t0 = await ev(() => window.__t0);
+  console.log(`long tasks after the splash: ${after.length} (${after.map((x) => `${x[1]} ms at +${Math.round(x[0] - t0)}`).join(', ') || 'none'})`);
   console.log(`long tasks: ${r.long.length}, ${total} ms in all, longest ${Math.max(0, ...r.long.map((x) => x[1]))} ms`);
   console.log('  ', r.long.map((x) => `${x[0] - Math.round(0)}+${x[1]}`).join(' '));
 } catch (e) {

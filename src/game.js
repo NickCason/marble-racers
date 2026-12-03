@@ -735,15 +735,24 @@ export class Game {
   _raceOn(cfg, loader) {
     let reveal;
     const revealed = new Promise((r) => (reveal = r));
+    const frames = (n) => new Promise((res) => {
+      const f = () => (--n <= 0 ? res() : requestAnimationFrame(f));
+      requestAnimationFrame(f);
+    });
     return new RaceStage(this, {
       ...cfg,
       quiet: true,
       revealed,
-      onReady: (st) => {
+      onReady: async (st) => {
         if (st.disposed) return;
         this.app.setStage(st);
         this.raceStage = st;
-        requestAnimationFrame(() => requestAnimationFrame(() => loader.done().then(reveal)));
+        // drawn with everything showing (RaceStage.warmUp), then the build
+        // takes over behind the splash, which then fades as it starts
+        const undo = st.warmUp();
+        await frames(3);
+        undo();
+        requestAnimationFrame(() => loader.done().then(reveal));
       },
     });
   }
@@ -768,7 +777,9 @@ export class Game {
     const rec = store.addTrack(p, { ...this.newTrackRecord(p, built, length), scene: own, ...(honey ? { honey: true } : {}) });
     loader.title(rec.name);
     loader.status('Here it comes!');
-    this._raceOn({ ...base, scene, theme: base.theme || (honey ? 'honey' : null), honey, trackScene: own, seed: built.seed, length, build: { mode: 'print' }, onDone: (results) => this.results(results, o, rec) }, loader);
+    // (it builds itself as a hologram, piece by piece, then turns solid: the
+    // design's already passed its test run)
+    this._raceOn({ ...base, scene, theme: base.theme || (honey ? 'honey' : null), honey, trackScene: own, seed: built.seed, length, build: { mode: 'search', validated: true }, onDone: (results) => this.results(results, o, rec) }, loader);
   }
 
   // ------------------------------------------------------------ results
