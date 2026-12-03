@@ -15,7 +15,7 @@
 import { makeProfile } from '../physics/profile.js';
 
 // cross-section families by profile kind (physics/profile.js)
-export const FAMILY = { u: 'open', flat: 'open', v: 'open', half: 'open-round', tube: 'closed-round', rails: 'rails', hex: 'open-hex', hextube: 'closed-hex' };
+export const FAMILY = { u: 'open', flat: 'open', v: 'open', half: 'open-round', tube: 'closed-round', rails: 'rails', hex: 'open-hex', hextube: 'closed-hex', box: 'closed-box' };
 
 // the native kind of every piece type (channels: by their profile)
 export const NATIVE = {
@@ -47,6 +47,13 @@ export const TRANSITIONS = {
   'open-hex>closed-hex': 'mouth',
   'open>open-round': 'morph',
   'open-round>open': 'morph',
+  'open>closed-box': 'mouth',
+  'closed-box>open': 'tall-walls',
+  'open-round>closed-box': 'mouth',
+  'closed-box>open-round': 'tall-walls',
+  'rails>closed-box': 'mouth',
+  'closed-round>closed-box': 'mouth',
+  'closed-box>closed-round': 'mouth',
   'open>rails': 'morph',
   'rails>open': 'morph',
   'open-round>rails': 'morph',
@@ -85,8 +92,9 @@ export function linkMatches(out, inn) {
   const near = (a, b, tol) => Math.abs(a - b) <= tol;
   if (out.prof && inn.prof) {
     const pe = out.prof, pb = inn.prof;
-    if (pb.closed && pe.closed) return { ok: pe.kind === pb.kind && near(pe.w, pb.w, 0.06), why: 'tube into tube' };
+    if (pb.closed && pe.closed) return { ok: near(pe.w, pb.w, 0.06), why: 'closed into closed: widths differ' };
     if (pb.closed) return { ok: pb.w >= Math.min(pe.w, 99) - 0.06 || pb.w >= 3.5, why: 'bell mouth narrower than the chute' };
+    if (pe.kind === 'box') return { ok: near(pe.w, pb.w, 0.06) && pb.h >= pe.h - 0.12, why: 'out of a tunnel: not as wide or tall' };
     if (pe.closed) {
       const round = pb.kind === 'half' || pb.kind === 'hex' || pb.kind === 'v' || (pb.kind === 'u' && pb.params.roundOK);
       return { ok: near(pe.w, pb.w, 0.06) && pb.h >= pe.h - 0.12 && round, why: 'out of a tube: not as wide, tall or round' };
@@ -126,9 +134,15 @@ export function meldFrom(pe, pb) {
   const same = pe.kind === pb.kind && Math.abs(pe.w - pb.w) < 0.05 && Math.abs(pe.h - pb.h) < 0.08 && (pb.kind !== 'u' || Math.abs(rfOf(pe) - rfOf(pb)) < 0.05);
   if (same) return null;
   if (pb.closed) {
-    // into a tube: a bell mouth (or a closed shape of the same kind narrowing)
-    const w = pe.closed && pe.kind === pb.kind ? pe.w : Math.max(pb.w, Math.min(pe.w, pb.w + 1.4));
+    // into a tube: a bell mouth (or a closed shape as wide as the one before)
+    const w = pe.closed ? pe.w : Math.max(pb.w, Math.min(pe.w, pb.w + 1.4));
     return Math.abs(w - pb.w) < 0.05 ? null : makeProfile(pb.kind, { ...P, w });
+  }
+  if (pe.kind === 'box') {
+    // out of a square tunnel: its walls carried on, as tall
+    if (pb.kind === 'u') return makeProfile('u', { ...P, w: pe.w, h: Math.max(pb.h, pe.h), rf: pe.params.rf ?? 0.45 });
+    if (pb.kind === 'half' || pb.kind === 'v' || pb.kind === 'hex') return makeProfile(pb.kind, { ...P, w: pe.w, h: Math.max(pb.h, pe.h) });
+    return null;
   }
   if (pe.closed) {
     // out of a tube

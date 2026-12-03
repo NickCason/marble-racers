@@ -38,6 +38,11 @@ const SAY_FEATURE = {
   'THE RAILS': 'Onto the rails!',
   'RED LIGHT': 'Red light ahead!',
   'WRECKING BALLS': 'Look out, wrecking balls!',
+  'THE KNOCKOUT': 'Watch out for the boxing glove!',
+  'THE CANNON': 'Into the cannon! Ready, aim, boom!',
+  'THE WHIRLPOOL': 'Round and round the whirlpool!',
+  'THE SEESAW': 'Wait for the seesaw!',
+  'THE TRAMPOLINES': 'Boing! Trampolines!',
 };
 
 export class RaceStage {

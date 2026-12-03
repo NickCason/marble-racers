@@ -206,6 +206,63 @@ export const FEATURES = {
       { w: 1, t: '{verb}-a-{noun}' },
     ],
   },
+  kickback: {
+    prominence: 5,
+    adj: ['Knockout', 'Punchy', 'Boxing', 'Walloping', 'Sock-It'],
+    noun: ['Knockout', 'Punch', 'Uppercut', 'Haymaker', 'Boxing Glove'],
+    verb: ['Punch', 'Pow', 'Biff', 'Bop'],
+    strategies: [
+      { w: 3, t: 'The {adj} {track}' },
+      { w: 3, t: '{s.adj} {noun}' },
+      { w: 2, t: '{noun} {s.noun}' },
+      { w: 1, t: '{verb}! {verb2}! {track}' },
+    ],
+  },
+  cannon: {
+    prominence: 5,
+    adj: ['Cannonball', 'Booming', 'Blasting', 'Sky-High', 'Kaboom'],
+    noun: ['Cannon', 'Cannonball', 'Blast-Off', 'Kaboom', 'Big Bang'],
+    verb: ['Boom', 'Blast', 'Launch', 'Kaboom'],
+    strategies: [
+      { w: 3, t: '{adj} {track}' },
+      { w: 3, t: '{s.adj} {noun}' },
+      { w: 2, t: 'The {noun} of {s.of}' },
+      { w: 1, t: '{verb}-{verb2} {s.noun}' },
+    ],
+  },
+  whirlpool: {
+    prominence: 4,
+    adj: ['Swirling', 'Whirlpool', 'Round-and-Round', 'Spinning', 'Eddying'],
+    noun: ['Whirlpool', 'Maelstrom', 'Swirl', 'Eddy', 'Merry-Go-Round'],
+    verb: ['Swirl', 'Whirl', 'Spin'],
+    strategies: [
+      { w: 3, t: '{s.adj} {noun}' },
+      { w: 2, t: 'The {adj} {track}' },
+      { w: 2, t: '{noun} of {s.of}' },
+    ],
+  },
+  seesaw: {
+    prominence: 4,
+    adj: ['Seesaw', 'Teetering', 'Tippy', 'Wobbly', 'Up-and-Down'],
+    noun: ['Seesaw', 'Teeter-Totter', 'Tipping Point', 'Balance Beam'],
+    verb: ['Tip', 'Teeter', 'Totter', 'Wobble'],
+    strategies: [
+      { w: 3, t: '{s.adj} {noun}' },
+      { w: 2, t: 'The {adj} {track}' },
+      { w: 2, t: '{verb}-{verb2} {track}' },
+    ],
+  },
+  trampoline: {
+    prominence: 4,
+    adj: ['Bouncy', 'Springy', 'Boing-Boing', 'Hoppity', 'Trampoline'],
+    noun: ['Trampoline', 'Bounce House', 'Springboard', 'Boing', 'Hop'],
+    verb: ['Boing', 'Bounce', 'Spring', 'Hop'],
+    strategies: [
+      { w: 3, t: 'The {adj} {track}' },
+      { w: 3, t: '{s.adj} {noun}' },
+      { w: 2, t: '{verb}-a-{verb2} {s.noun}' },
+    ],
+  },
   board: {
     prominence: 4,
     adj: ['Tricky', 'Twisty', 'Mazy', 'Wiggly', 'Hoppy'],

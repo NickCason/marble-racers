@@ -136,6 +136,10 @@ const VOICES = {
     for (let i = 0; i < n; i++) out[i] *= Math.min(1, i / (sr * 0.12));
     return out;
   },
+  // the knockout glove landing one: a deep thud and a leather slap
+  punch: (sr, r) => mix([modes(sr, 0.28, [{ f: 72, d: 0.11, g: 1 }, { f: 150, d: 0.06, g: 0.6 }, { f: 330, d: 0.03, g: 0.3 }], r, { jitter: 0.06 })], [burst(sr, 0.09, 0.028, 2400, 220, r), 1.3]),
+  // the cannon: a low rolling boom with a sharp crack on top
+  boom: (sr, r) => mix([burst(sr, 1.1, 0.32, 260, 18, r), 1.4], [chirp(sr, 0.55, 105, 34, 0.26, r, 0.3), 1.1], [burst(sr, 0.05, 0.012, 6000, 700, r), 0.7]),
 };
 
 // plinko pegs: a pentatonic xylophone (C6 upward), one voice per note

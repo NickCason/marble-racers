@@ -12,6 +12,7 @@ import { CUT, HOLO_PARS } from './holo.js';
 import { Path } from '../physics/path.js';
 import { makeProfile } from '../physics/profile.js';
 import { linksOf } from '../track/ports.js';
+import { drawObstacle } from './obstacleView.js';
 
 // Cutaway: track surfaces between the camera and the marbles being watched
 // turn into a see-through hologram (render/holo.js), so the pack is never
@@ -159,6 +160,9 @@ function bannerTexture(text, bg = '#ff2d55', fg = '#fff') {
 // rotation whichever way round a frame's side points (the start plate's
 // side runs the other way from a channel's: n, b, -t there was a mirror,
 // and the START banner came out twisted on some tracks).
+// pieces no support pole may stand on: they turn, tip or bounce
+const MOVING = new Set(['whirlpool', 'seesaw', 'trampoline', 'tumbler', 'cannon', 'kickback']);
+
 function bannerQuat(f) {
   const n = new THREE.Vector3(f.nx, f.ny, f.nz).normalize();
   const b = new THREE.Vector3(f.bx, f.by, f.bz).normalize();
@@ -266,7 +270,7 @@ export class TrackView {
     let k = 0;
     for (const L of linksOf(this.track)) {
       const a = L.a, b = L.b;
-      if (a.type !== 'channel' || b.type !== 'channel' || !b.path) continue;
+      if (a.type !== 'channel' || b.type !== 'channel' || !b.path || a.hidden || b.hidden) continue;
       const prof = b.profileAt ? b.profileAt(0) : b.profile;
       if (prof.kind === 'rails' || (a.profile && a.profile.kind === 'rails')) continue;
       const same = a.color === b.color && a.profile.kind === b.profile.kind && this.styleOf(a) === this.styleOf(b);
@@ -404,6 +408,7 @@ export class TrackView {
       else if (p.type === 'paddles') this.paddles(p);
       else if (p.type === 'pendulum') this.pendulum(p);
       else if (p.type === 'tumbler') this.tumbler(p);
+      else drawObstacle(this, p, { glassMat, plasticMat, withCutaway, channelGeometry, Path });
     }
   }
 
@@ -573,6 +578,7 @@ export class TrackView {
   }
 
   channel(p) {
+    if (p.hidden) return; // drawn by something round it (the cannon's barrel)
     const g = channelGeometry(p);
     g.userData.pathUv = true;
     const look = p.spin ? p.material : this.styleOf(p);
@@ -1484,7 +1490,8 @@ export class TrackView {
           const q = blocked(x, y, z, p);
           if (q) {
             y1 = y + 0.2;
-            onChannel = q.type === 'channel';
+            // (or on something that moves - a dish, a plank, a drum)
+            onChannel = q.type === 'channel' || MOVING.has(q.type);
             break;
           }
         }

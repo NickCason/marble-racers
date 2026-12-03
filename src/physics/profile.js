@@ -37,7 +37,7 @@ const TAU = Math.PI * 2;
 // generated (track/generator.js), then put back.
 let STYLE = null;
 const STYLES = {
-  honey: { u: 'hex', half: 'hex', flat: 'hex', v: 'hex', tube: 'hextube' },
+  honey: { u: 'hex', half: 'hex', flat: 'hex', v: 'hex', tube: 'hextube', box: 'hextube' },
 };
 export function setProfileStyle(style) {
   STYLE = (style && STYLES[style]) || null;
@@ -68,6 +68,20 @@ export function makeProfile(kind, p) {
       prims.push(seg(-R / 2, 0, R / 2, 0));
       prims.push(seg(R / 2, 0, x(ym), ym));
       prims.push(seg(x(ym), ym, x(top), top));
+      break;
+    }
+    case 'box': {
+      // a closed glass tunnel, square: a channel with a roof (the knockout's)
+      const rf = Math.min(p.rf ?? 0.45, w * 0.3, h * 0.45);
+      const x = w / 2;
+      prims.push(seg(-x, h - rf, -x, rf));
+      prims.push(arc(-x + rf, rf, rf, Math.PI, Math.PI * 1.5));
+      prims.push(seg(-x + rf, 0, x - rf, 0));
+      prims.push(arc(x - rf, rf, rf, Math.PI * 1.5, TAU));
+      prims.push(seg(x, rf, x, h - rf));
+      prims.push(arc(x - rf, h - rf, rf, 0, Math.PI * 0.5));
+      prims.push(seg(x - rf, h, -x + rf, h));
+      prims.push(arc(-x + rf, h - rf, rf, Math.PI * 0.5, Math.PI));
       break;
     }
     case 'hextube': {
@@ -151,7 +165,7 @@ export function makeProfile(kind, p) {
   // one-sided walls: anything whose centre is inside the channel's outline
   // is always pushed further in (never out through a wall it's crossed)
   const oneSided = kind !== 'rails';
-  return { kind, t, w, h, prims, closed: kind === 'tube' || kind === 'hextube', oneSided, params: { ...p, t } };
+  return { kind, t, w, h, prims, closed: kind === 'tube' || kind === 'hextube' || kind === 'box', oneSided, params: { ...p, t } };
 }
 
 // Lerp two profiles of the same kind (used for flared catchers and
