@@ -241,6 +241,9 @@ vec2 tan2(vec3 p, vec3 c, float ang) {
   return mat2(co, -s, s, co) * q;
 }
 
+// felt and fuzz: a soft glow at the rim (set by a pattern, used in shading)
+float gSheen = 0.0;
+
 // colour and coverage of the pattern at p (local unit sphere)
 vec4 pattern(vec3 p, inout float rough, inout float metal, inout vec3 nL, inout float glow) {
   const int id = MR_PAT;
@@ -321,35 +324,80 @@ vec4 pattern(vec3 p, inout float rough, inout float metal, inout vec3 nL, inout 
     vec3 hh = hash33(floor(sp) + uSeed);
     float st = step(0.93, hh.x) * (1.0 - sst(0.05, 0.25, length(fract(sp) - 0.5)));
     return vec4(col + st * 1.5, 1.0);
-  } else if (id == 18) { // beach ball
-    float seg = floor((ll.x / 6.28318 + 0.5) * 6.0);
+  } else if (id == 18) { // beach ball: vinyl gores, welded seams, white caps, a little wrinkled
+    float g = (ll.x / 6.28318 + 0.5) * 6.0;
+    float seg = floor(g);
     vec3 col = mod(seg, 3.0) < 1.0 ? A : mod(seg, 3.0) < 2.0 ? B : C;
-    return vec4(mix(col, D, sst(0.88, 0.9, abs(p.y))), 1.0);
-  } else if (id == 19) { // football: dark pentagons at the 12 icosahedron corners
-    float t = 1.6180339;
-    vec3 v0 = normalize(vec3(0.0, 1.0, t)), v1 = normalize(vec3(0.0, -1.0, t)), v2 = normalize(vec3(1.0, t, 0.0));
-    vec3 v3 = normalize(vec3(-1.0, t, 0.0)), v4 = normalize(vec3(t, 0.0, 1.0)), v5 = normalize(vec3(-t, 0.0, 1.0));
-    float best = max(max(max(abs(dot(p, v0)), abs(dot(p, v1))), max(abs(dot(p, v2)), abs(dot(p, v3)))), max(abs(dot(p, v4)), abs(dot(p, v5))));
-    return vec4(B, sst(0.93, 0.935, best));
-  } else if (id == 20) { // basketball seams
+    float cap = sst(0.88, 0.9, abs(p.y));
+    float e = min(fract(g), 1.0 - fract(g)) * cos(ll.y);
+    float weld = (1.0 - sst(0.0, 0.03, e)) * (1.0 - cap);
+    float wr = sin(ll.x * 38.0 + gnoise(p * 3.0) * 4.0) * sst(0.55, 0.95, abs(p.y)) * (1.0 - cap);
+    nL = normalize(nL + vec3(-sin(ll.x), 0.0, cos(ll.x)) * (weld * 0.18 * sign(fract(g) - 0.5) + wr * 0.035));
+    rough = 0.12;
+    return vec4(mix(mix(col, D, cap), col * 0.85 + 0.1, weld), 1.0);
+  } else if (id == 19) { // football: 12 black pentagons, 20 white hexagons, stitched seams, puffy panels
+    float t = 1.6180339, it = 0.6180339;
+    // pentagons sit on the icosahedron's corners, hexagons on its faces
+    // (face centres: cyclic (1/phi, 0, phi), the dual of cyclic (0, 1, phi))
+    vec3 iv[6] = vec3[6](normalize(vec3(0.0, 1.0, t)), normalize(vec3(0.0, -1.0, t)), normalize(vec3(1.0, t, 0.0)), normalize(vec3(-1.0, t, 0.0)), normalize(vec3(t, 0.0, 1.0)), normalize(vec3(-t, 0.0, 1.0)));
+    vec3 hv[10] = vec3[10](normalize(vec3(1.0, 1.0, 1.0)), normalize(vec3(1.0, 1.0, -1.0)), normalize(vec3(1.0, -1.0, 1.0)), normalize(vec3(-1.0, 1.0, 1.0)), normalize(vec3(it, 0.0, t)), normalize(vec3(-it, 0.0, t)), normalize(vec3(0.0, t, it)), normalize(vec3(0.0, -t, it)), normalize(vec3(t, it, 0.0)), normalize(vec3(-t, it, 0.0)));
+    float dp = -1.0; vec3 cp = vec3(0.0, 1.0, 0.0);
+    for (int k = 0; k < 6; k++) { float d = dot(p, iv[k]); if (abs(d) > dp) { dp = abs(d); cp = iv[k] * sign(d); } }
+    float h1 = -1.0, h2 = -1.0; vec3 ch = vec3(0.0, 1.0, 0.0);
+    for (int k = 0; k < 10; k++) {
+      float d = abs(dot(p, hv[k]));
+      if (d > h1) { h2 = h1; h1 = d; ch = hv[k] * sign(dot(p, hv[k])); } else if (d > h2) h2 = d;
+    }
+    // weighted so the panels come out the true sizes (pentagon 16.6 deg, hexagon 20.8 deg to an edge)
+    float tP = acos(clamp(dp, -1.0, 1.0)) / 0.289, tH1 = acos(clamp(h1, -1.0, 1.0)) / 0.3634, tH2 = acos(clamp(h2, -1.0, 1.0)) / 0.3634;
+    bool pent = tP < tH1;
+    float e = pent ? tH1 - tP : min(tP - tH1, tH2 - tH1);
+    float seam = 1.0 - sst(0.0, 0.07, e);
+    vec3 c = pent ? cp : ch;
+    // each panel puffs up; the seams sink between them
+    vec3 grain = (hash33(floor(p * 160.0)) - 0.5) * 0.022;
+    nL = normalize(nL + (nL - c * dot(nL, c)) * 0.55 + grain);
+    rough = mix(0.3, 0.75, seam);
+    vec3 col = pent ? B : A;
+    return vec4(col * (1.0 - 0.6 * seam), 1.0);
+  } else if (id == 20) { // basketball: pebbled orange leather, deep black rubber channels
     float seam = min(min(abs(p.y), abs(p.x)), abs(abs(p.z) - 0.62 - p.y * p.y * 0.25));
-    return vec4(B, 1.0 - sst(0.022, 0.04, seam));
-  } else if (id == 21) { // tennis ball seam (fuzzy)
+    float ch = 1.0 - sst(0.026, 0.045, seam);
+    vec3 sp = p * 40.0;
+    vec3 cell = floor(sp);
+    vec3 h = hash33(cell);
+    vec3 off = fract(sp) - 0.5 - (h - 0.5) * 0.45;
+    float peb = sst(0.5, 0.08, length(off));
+    nL = normalize(nL + normalize(off + 1e-4) * peb * 0.16 * (1.0 - ch));
+    rough = mix(0.62, 0.5, ch);
+    vec3 col = A * (0.84 + 0.2 * peb + 0.06 * (h.x - 0.5));
+    return vec4(mix(col, B, ch), 1.0);
+  } else if (id == 21) { // tennis ball: fuzzy felt, a smooth white rubber seam
     float s = abs(p.z - 0.55 * sin(ll.x * 2.0) * cos(p.y * 1.5));
-    rough = 0.95;
-    return vec4(B, 1.0 - sst(0.035, 0.055, s));
-  } else if (id == 22) { // baseball: seam + red stitches
+    float seam = 1.0 - sst(0.03, 0.048, s);
+    float fib = gnoise(p * 55.0) * 0.5 + gnoise(p * 150.0 + 3.0) * 0.5;
+    nL = normalize(nL + (hash33(floor(p * 110.0)) - 0.5) * 0.45 * (1.0 - seam));
+    rough = mix(0.98, 0.4, seam);
+    gSheen = (1.0 - seam) * 1.1;
+    return vec4(mix(A * (0.8 + 0.3 * fib), B, seam), 1.0);
+  } else if (id == 22) { // baseball: white leather, a pressed seam, raised red stitches
     float s = abs(p.z - 0.55 * sin(ll.x * 2.0) * cos(p.y * 1.5));
-    // red V stitches along both sides of a thin seam
-    float along = fract((ll.x * 1.0 + p.y * 0.6) * 9.0);
-    float stitch = (1.0 - sst(0.012, 0.02, abs(s - 0.045 - abs(along - 0.5) * 0.05))) * step(0.15, along) * step(along, 0.85);
-    return vec4(B, max(1.0 - sst(0.008, 0.014, s) * 1.0, stitch));
-  } else if (id == 23) { // eight ball: white disc with an 8
+    float groove = 1.0 - sst(0.004, 0.012, s);
+    float along = fract((ll.x + p.y * 0.6) * 10.0);
+    float v = abs(along - 0.5);
+    float stitch = (1.0 - sst(0.008, 0.02, abs(s - 0.04 - v * 0.055))) * step(0.1, along) * step(along, 0.9) * step(s, 0.085);
+    float grain = gnoise(p * 34.0);
+    nL = normalize(nL + vec3(grain - 0.5) * 0.03 + p * stitch * 0.08);
+    rough = mix(0.55, 0.42, stitch);
+    vec3 col = mix(A * (0.93 + 0.07 * grain), A * 0.55, groove);
+    return vec4(mix(col, B, stitch), 1.0);
+  } else if (id == 23) { // eight ball: deep glossy resin, a white disc with an 8
     float d = acos(clamp(dot(p, vec3(0.0, 0.0, 1.0)), -1.0, 1.0));
     float disc = 1.0 - sst(0.36, 0.38, d);
     vec2 q = p.xy / 0.36;
     float eight = min(abs(length(q - vec2(0.0, 0.33)) - 0.25), abs(length(q + vec2(0.0, 0.27)) - 0.31));
     float stroke = 1.0 - sst(0.05, 0.08, eight);
+    rough = 0.03;
     return vec4(mix(A, B, stroke), disc);
   } else if (id == 24) { // eyeball (iris faces +z)
     float d = acos(clamp(dot(p, vec3(0.0, 0.0, 1.0)), -1.0, 1.0));
@@ -500,6 +548,43 @@ vec4 pattern(vec3 p, inout float rough, inout float metal, inout vec3 nL, inout 
     float b = 1.0 - sst(0.04, 0.06, bolt);
     glow = max(glow, b * 0.6);
     return vec4(A, b);
+  } else if (id == 45) { // golf ball: rows of round dimples
+    float rh = 3.14159 / 15.0;
+    float i = floor(ll.y / rh + 0.5);
+    float latc = i * rh;
+    float n = max(1.0, floor(cos(latc) * 30.0));
+    float step2 = 6.28318 / n;
+    float sh = mod(i, 2.0) * 0.5;
+    float lonc = (floor(ll.x / step2 + 0.5 - sh) + sh) * step2;
+    vec3 c = vec3(cos(latc) * cos(lonc), sin(latc), cos(latc) * sin(lonc));
+    float d = acos(clamp(dot(p, c), -1.0, 1.0));
+    float dim = 1.0 - sst(0.075, 0.095, d);
+    // a dimple is a little bowl: the normal leans toward its middle
+    nL = normalize(nL - (nL - c * dot(nL, c)) * dim * 3.2);
+    rough = 0.35;
+    return vec4(A * (1.0 - 0.18 * dim * (1.0 - d / 0.095)), 1.0);
+  } else if (id == 46) { // volleyball: three strips on each face, interlocking
+    vec3 a = abs(p);
+    float f = a.x > a.y && a.x > a.z ? 0.0 : a.y > a.z ? 1.0 : 2.0;
+    vec2 uv = f < 0.5 ? p.yz / a.x : f < 1.5 ? p.zx / a.y : p.xy / a.z;
+    float tt = f < 0.5 ? uv.x : f < 1.5 ? uv.y : uv.x;
+    float k = clamp(floor((tt + 1.0) * 1.5), 0.0, 2.0);
+    vec3 col = k < 0.5 ? A : k < 1.5 ? B : C;
+    float e = min(abs(fract((tt + 1.0) * 1.5) - 0.5) * 2.0, 1.0);
+    float edge = max(1.0 - sst(0.9, 0.97, e), 0.0);
+    float seam = max(1.0 - sst(0.0, 0.05, 1.0 - e), 1.0 - sst(0.94, 0.975, max(abs(uv.x), abs(uv.y))));
+    nL = normalize(nL + (nL - normalize(p * vec3(f < 0.5 ? 1.0 : 0.0, f > 0.5 && f < 1.5 ? 1.0 : 0.0, f > 1.5 ? 1.0 : 0.0))) * 0.25);
+    rough = mix(0.38, 0.7, seam);
+    return vec4(col * (1.0 - 0.45 * seam) * (0.97 + 0.03 * edge), 1.0);
+  } else if (id == 47) { // bowling ball: swirled glossy resin, three finger holes
+    float sw = fbm3(p * 2.2 + vec3(0.0, p.x * 1.5, 0.0) + uSeed);
+    vec3 col = mix(A, B, sst(0.1, 0.65, sw));
+    col = mix(col, C, sst(0.55, 0.85, gnoise(p * 4.0 + 7.0)) * 0.6);
+    vec3 h1 = normalize(vec3(0.0, 0.22, 0.97)), h2 = normalize(vec3(-0.17, -0.08, 0.98)), h3 = normalize(vec3(0.17, -0.08, 0.98));
+    float d1 = acos(clamp(dot(p, h1), -1.0, 1.0)), d2 = acos(clamp(dot(p, h2), -1.0, 1.0)), d3 = acos(clamp(dot(p, h3), -1.0, 1.0));
+    float hole = 1.0 - sst(0.07, 0.085, min(d1, min(d2, d3)) / (d1 < min(d2, d3) ? 1.25 : 1.0));
+    rough = mix(0.06, 0.9, hole);
+    return vec4(mix(col, vec3(0.01), hole), 1.0);
   }
   return vec4(0.0);
 }
@@ -827,6 +912,8 @@ vec3 shadeOpaque(vec3 rdW, vec3 nW, vec3 nL, float edgeLod) {
   vec3 col = dc + sc + uSunCol * hl * uLight * mix(vec3(1.0), base, metal);
   col += uGlitterCol * sparkle * (0.4 + 0.6 * uLight);
   col += mix(base, uGlowCol, 0.5) * glow * (0.8 + 0.2 * sin(uTime * 3.0));
+  // felt: fibres at the rim catch the light (a soft fuzzy edge)
+  if (gSheen > 0.0) col += base * gSheen * pow(1.0 - cosv, 1.7) * (amb * 0.7 + uSunCol * 0.35 * uLight);
   return col;
 }
 

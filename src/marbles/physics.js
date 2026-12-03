@@ -10,6 +10,17 @@ export const MATERIALS = {
   stone: { label: 'Stone', density: 1.05, e: 0.4, eBall: 0.8, mu: 0.4, crr: 0.01, k: 0.4, air: 1 },
   shell: { label: 'Bubble', density: 0.35, e: 0.5, eBall: 0.75, mu: 0.3, crr: 0.009, k: 0.667, air: 1.2 },
   brick: { label: 'Bricks', density: 0.42, e: 0.5, eBall: 0.6, mu: 0.42, crr: 0.012, k: 0.42, air: 1.05, bumpy: 1 },
+  // balls, behaving like the real thing (at marble size). Hollow ones turn
+  // harder (k 2/3) and catch more air; felt grips and drags; resin slides.
+  soccer: { label: 'Football', density: 0.36, e: 0.78, eBall: 0.8, mu: 0.55, crr: 0.011, k: 0.6, air: 1.12 },
+  basketball: { label: 'Basketball', density: 0.42, e: 0.84, eBall: 0.84, mu: 0.72, crr: 0.012, k: 0.6, air: 1.1 },
+  tennis: { label: 'Tennis ball', density: 0.4, e: 0.74, eBall: 0.7, mu: 0.82, crr: 0.018, k: 0.58, air: 1.18 },
+  baseball: { label: 'Baseball', density: 0.86, e: 0.5, eBall: 0.58, mu: 0.5, crr: 0.012, k: 0.4, air: 1.05 },
+  billiard: { label: 'Billiard ball', density: 1.7, e: 0.55, eBall: 0.95, mu: 0.17, crr: 0.005, k: 0.4, air: 1 },
+  golf: { label: 'Golf ball', density: 1.12, e: 0.78, eBall: 0.8, mu: 0.35, crr: 0.008, k: 0.4, air: 0.9 },
+  volleyball: { label: 'Volleyball', density: 0.34, e: 0.8, eBall: 0.8, mu: 0.55, crr: 0.011, k: 0.6, air: 1.15 },
+  bowling: { label: 'Bowling ball', density: 2.3, e: 0.28, eBall: 0.7, mu: 0.3, crr: 0.006, k: 0.4, air: 1 },
+  beach: { label: 'Beach ball', density: 0.18, e: 0.72, eBall: 0.62, mu: 0.5, crr: 0.016, k: 0.62, air: 1.55 },
 };
 
 export const SIZES = {

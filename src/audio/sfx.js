@@ -117,6 +117,16 @@ const VOICES = {
   click: (sr, r) => mix([burst(sr, 0.008, 0.002, 12000, 3000, r)], [modes(sr, 0.04, [{ f: 3500, d: 0.015, g: 0.5 }], r)]),
   zoop: (sr, r) => chirp(sr, 0.32, 300, 1800, 0.22, r, 0.8),
   blorp: (sr, r) => mix([chirp(sr, 0.22, 120, 420, 0.12, r, 0.2, 0.08, 9)], [burst(sr, 0.1, 0.05, 600, 60, r), 0.4]),
+  // ---- balls, each its own knock
+  thump: (sr, r) => mix([modes(sr, 0.22, [{ f: 150, d: 0.07, g: 1 }, { f: 310, d: 0.05, g: 0.5 }, { f: 620, d: 0.025, g: 0.2 }], r, { jitter: 0.06 })], [burst(sr, 0.04, 0.012, 1600, 80, r), 0.8]),
+  pong: (sr, r) => mix([modes(sr, 0.5, [{ f: 228, d: 0.2, g: 1 }, { f: 455, d: 0.14, g: 0.55 }, { f: 690, d: 0.09, g: 0.3 }, { f: 1180, d: 0.05, g: 0.15 }], r, { jitter: 0.02 })], [burst(sr, 0.02, 0.006, 2500, 120, r), 0.7]),
+  pock: (sr, r) => mix([modes(sr, 0.12, [{ f: 820, d: 0.03, g: 1 }, { f: 1650, d: 0.015, g: 0.35 }], r, { jitter: 0.05 })], [burst(sr, 0.05, 0.012, 3000, 300, r), 0.9]),
+  thock: (sr, r) => mix([modes(sr, 0.15, [{ f: 760, d: 0.04, g: 1 }, { f: 1490, d: 0.025, g: 0.5 }, { f: 2600, d: 0.012, g: 0.25 }], r, { jitter: 0.04 })], [burst(sr, 0.02, 0.006, 6000, 600, r), 0.8]),
+  clack: (sr, r) => mix([modes(sr, 0.14, [{ f: 3300, d: 0.04, g: 1 }, { f: 5200, d: 0.025, g: 0.6 }, { f: 7900, d: 0.012, g: 0.3 }], r, { jitter: 0.02 })], [burst(sr, 0.008, 0.0018, 12000, 3000, r), 0.9]),
+  tick: (sr, r) => mix([modes(sr, 0.1, [{ f: 2600, d: 0.03, g: 1 }, { f: 4300, d: 0.018, g: 0.45 }], r, { jitter: 0.03 })], [burst(sr, 0.01, 0.0025, 10000, 2500, r), 0.7]),
+  thup: (sr, r) => mix([modes(sr, 0.18, [{ f: 190, d: 0.06, g: 1 }, { f: 420, d: 0.04, g: 0.45 }, { f: 880, d: 0.02, g: 0.2 }], r, { jitter: 0.06 })], [burst(sr, 0.035, 0.01, 2400, 150, r), 0.8]),
+  bonk: (sr, r) => mix([modes(sr, 0.5, [{ f: 96, d: 0.18, g: 1 }, { f: 205, d: 0.1, g: 0.5 }, { f: 380, d: 0.06, g: 0.3 }, { f: 1100, d: 0.02, g: 0.15 }], r, { jitter: 0.03 })], [burst(sr, 0.04, 0.01, 2500, 60, r), 1]),
+  bop: (sr, r) => mix([chirp(sr, 0.18, 130, 95, 0.08, r, 0.4)], [burst(sr, 0.08, 0.03, 900, 80, r), 0.6]),
   // the rescue drone's rotors: a buzzy hum that swells and fades
   buzz: (sr, r) => {
     const a = chirp(sr, 0.75, 150, 185, 0.5, r, 1.0, 0.18, 46);
@@ -160,4 +170,13 @@ export const MATERIAL_VOICE = {
   stone: { voice: 'stone', hard: 0.9, weight: 1.3 },
   shell: { voice: 'shell', hard: 0.5, weight: 0.5 },
   brick: { voice: 'brick', hard: 0.7, weight: 0.7 },
+  soccer: { voice: 'thump', hard: 0.35, weight: 0.8 },
+  basketball: { voice: 'pong', hard: 0.4, weight: 0.9 },
+  tennis: { voice: 'pock', hard: 0.3, weight: 0.6 },
+  baseball: { voice: 'thock', hard: 0.75, weight: 1 },
+  billiard: { voice: 'clack', hard: 1.25, weight: 1.4 },
+  golf: { voice: 'tick', hard: 1.05, weight: 0.9 },
+  volleyball: { voice: 'thup', hard: 0.35, weight: 0.7 },
+  bowling: { voice: 'bonk', hard: 1.1, weight: 2 },
+  beach: { voice: 'bop', hard: 0.15, weight: 0.4 },
 };

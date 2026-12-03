@@ -72,6 +72,15 @@ const MATERIAL = {
   stone: { adj: ['Rocky', 'Stony', 'Solid'], noun: ['Boulder', 'Pebble', 'Rocky', 'Granite', 'Cobble'], pre: ['Rock', 'Stone', 'Pebble'] },
   shell: { adj: ['Floaty', 'Bubbly', 'Feathery'], noun: ['Bubble', 'Puff', 'Feather', 'Balloon'], pre: ['Bubble', 'Puff', 'Float'] },
   brick: { adj: ['Blocky', 'Bricky', 'Stacky', 'Pixel'], noun: ['Blocks', 'Bricks', 'Builder', 'Pixel', 'Stacks'], pre: ['Block', 'Brick', 'Pixel'] },
+  soccer: { adj: ['Kicky', 'Sporty', 'Speedy'], noun: ['Striker', 'Goal', 'Kickoff', 'Header'], pre: ['Kick', 'Goal'] },
+  basketball: { adj: ['Bouncy', 'Sporty', 'Springy'], noun: ['Dunk', 'Swish', 'Hoops', 'Slam'], pre: ['Dunk', 'Hoop'] },
+  tennis: { adj: ['Fuzzy', 'Zippy', 'Sporty'], noun: ['Ace', 'Volley', 'Deuce', 'Smash'], pre: ['Ace', 'Fuzz'] },
+  baseball: { adj: ['Slugging', 'Sporty', 'Fast'], noun: ['Slugger', 'Homer', 'Curveball', 'Fastball'], pre: ['Slug', 'Pitch'] },
+  billiard: { adj: ['Slick', 'Lucky', 'Sharp'], noun: ['Cue', 'Pocket', 'Break', 'Corner'], pre: ['Cue', 'Pool'] },
+  golf: { adj: ['Dimply', 'Swingy', 'Lucky'], noun: ['Birdie', 'Eagle', 'Putt', 'Tee'], pre: ['Tee', 'Putt'] },
+  volleyball: { adj: ['Spiky', 'Sandy', 'Sporty'], noun: ['Spike', 'Serve', 'Volley', 'Bump'], pre: ['Spike', 'Serve'] },
+  bowling: { adj: ['Heavy', 'Rolling', 'Mighty'], noun: ['Strike', 'Spare', 'Pins', 'Alley'], pre: ['Strike', 'Pin'] },
+  beach: { adj: ['Floaty', 'Beachy', 'Bobbly'], noun: ['Bobber', 'Splash', 'Breeze', 'Puff'], pre: ['Bob', 'Splash'] },
 };
 
 // ---------------------------------------------------------------- size
@@ -128,6 +137,9 @@ const PATTERN = {
   speckles: { adj: ['Speckled', 'Freckled', 'Sprinkly'], noun: ['Freckles', 'Speckle', 'Sprinkles'], pre: ['Speck', 'Freckle'] },
   pixels: { adj: ['Pixel', 'Retro', 'Blocky'], noun: ['Pixel', 'Glitch', 'Arcade'], pre: ['Pixel', 'Bit'] },
   lightning: { adj: ['Zappy', 'Electric', 'Sparky', 'Shocking'], noun: ['Zap', 'Sparky', 'Thunder', 'Volt'], pre: ['Zap', 'Volt', 'Thunder'] },
+  golf: { adj: ['Dimply', 'Swingy'], noun: ['Birdie', 'Eagle', 'Hole-in-One', 'Putt'], pre: ['Tee', 'Putt'] },
+  volleyball: { adj: ['Spiky', 'Sporty'], noun: ['Spike', 'Serve', 'Bump', 'Set'], pre: ['Spike', 'Serve'] },
+  bowling: { adj: ['Rolling', 'Heavy'], noun: ['Strike', 'Spare', 'Turkey', 'Alley'], pre: ['Strike', 'Pin'] },
 };
 
 // ---------------------------------------------------------------- inside a glass marble
@@ -189,7 +201,7 @@ const SKIN_WORDS = {
   chrome: ['Chrome', 'Mirror'], gold: ['Goldie', 'Nugget', 'Treasure'], rosegold: ['Rosie', 'Blush'], copper: ['Penny', 'Copper'], disco: ['Disco', 'Boogie'], titanium: ['Titan', 'Tank'],
   pearl: ['Pearl', 'Oyster'], neon: ['Neon', 'Glowstick'], bubblegum: ['Bubblegum', 'Chewy'],
   earth: ['Terra', 'Globe'], gasgiant: ['Jupiter', 'Storm'], mars: ['Mars', 'Rusty'], moonball: ['Luna', 'Crater'], iceworld: ['Iceberg', 'Frost'], sunball: ['Sunny', 'Solar'],
-  football: ['Kickoff', 'Striker'], basketball: ['Dunk', 'Swish'], tennis: ['Ace', 'Fuzzy'], baseball: ['Slugger'], eightball: ['Eight Ball', 'Lucky Eight'], beachball: ['Splash', 'Beachy'],
+  football: ['Kickoff', 'Striker'], basketball: ['Dunk', 'Swish'], tennis: ['Ace', 'Fuzzy'], baseball: ['Slugger'], eightball: ['Eight Ball', 'Lucky Eight'], beachball: ['Splash', 'Beachy'], golf: ['Birdie', 'Hole-in-One'], volleyball: ['Spike', 'Serve'], bowling: ['Strike', 'Turkey'],
   smiley: ['Smiley', 'Sunshine'], wink: ['Winky', 'Cheeky'], stareyes: ['Starstruck', 'Dazzle'], surprised: ['Gasp', 'Whoa'], eyeball: ['Peeper', 'Googly'],
   ladybug: ['Ladybird', 'Dotty'], bee: ['Bumble', 'Buzzy'], tiger: ['Roary', 'Tigress'], leopard: ['Leopard', 'Prowler'], panda: ['Bamboo', 'Pandy'], dragon: ['Dragon', 'Scorch'], dinoegg: ['Dino', 'Hatchling', 'Rex'],
   watermelon: ['Melon', 'Juicy'], pumpkin: ['Pumpkin', 'Jack'], gumball: ['Gumball', 'Chewy'], sprinkles: ['Sprinkles', 'Cupcake'], orange: ['Tangerine', 'Zest'], mint: ['Minty', 'Peppermint'],

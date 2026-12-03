@@ -701,7 +701,7 @@ function escapeHtml(s) {
 
 const _v = new THREE.Vector3();
 // how bright each material rolls
-const BRIGHT = { steel: 1.3, crystal: 1.15, glass: 1.05, stone: 0.9, brick: 0.95, shell: 0.85, wood: 0.7, rubber: 0.5 };
+const BRIGHT = { steel: 1.3, crystal: 1.15, glass: 1.05, stone: 0.9, brick: 0.95, shell: 0.85, wood: 0.7, rubber: 0.5, soccer: 0.55, basketball: 0.6, tennis: 0.35, baseball: 0.8, billiard: 1.25, golf: 1.05, volleyball: 0.55, bowling: 1.15, beach: 0.4 };
 const _w = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _probe = { px: 0, py: 0, pz: 0, r: 0.18, id: -55 };

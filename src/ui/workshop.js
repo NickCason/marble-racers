@@ -408,5 +408,5 @@ function patSlotsUsed(id) {
 }
 
 function matNote(k) {
-  return { glass: 'all-rounder', crystal: 'smooth', steel: 'heavy', rubber: 'bouncy', wood: 'light', stone: 'solid', shell: 'hollow', brick: 'rattly' }[k] || '';
+  return { glass: 'all-rounder', crystal: 'smooth', steel: 'heavy', rubber: 'bouncy', wood: 'light', stone: 'solid', shell: 'hollow', brick: 'rattly', soccer: 'hollow, lively', basketball: 'big bounce', tennis: 'fuzzy grip', baseball: 'hard', billiard: 'slick', golf: 'zippy', volleyball: 'floaty', bowling: 'very heavy', beach: 'super light' }[k] || '';
 }

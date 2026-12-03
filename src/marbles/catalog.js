@@ -14,6 +14,7 @@ export const PATTERNS = {
   football: 19, basketball: 20, tennis: 21, baseball: 22, eightball: 23, eyeball: 24, earth: 25, giant: 26,
   rocky: 27, moon: 28, ice: 29, sun: 30, face: 31, ladybug: 32, bee: 33, melon: 34, pumpkin: 35, disco: 36,
   wood: 37, agate: 38, rainbow: 39, scales: 40, panda: 41, speckles: 42, pixels: 43, lightning: 44,
+  golf: 45, volleyball: 46, bowling: 47,
 };
 export const INTERIORS = {
   none: 0, bubbles: 1, petals: 2, ribbons: 3, ink: 4, galaxy: 5, lava: 6, opal: 7, core: 8, figure: 9,
@@ -119,12 +120,15 @@ export const SKINS = {
   sunball: { label: 'The sun', cat: 'space', ...O('sun', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.6 } }), colors: ['#ffb51f', '#ff5a12'], material: 'crystal' },
   nebula: { label: 'Nebula', cat: 'space', ...O('nebula', { pat: { scale: 3, cols: [0, 1, 2, 3] }, finish: { rough: 0.2 } }), colors: ['#ff4f9a', '#1c1f5e'], material: 'crystal' },
   // sports
-  football: { label: 'Football', cat: 'sports', ...O('football', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.35 } }), colors: ['#ffffff', '#141418'], material: 'rubber' },
-  basketball: { label: 'Basketball', cat: 'sports', ...O('basketball', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.55 } }), colors: ['#e8742a', '#1a1414'], material: 'rubber' },
-  tennis: { label: 'Tennis ball', cat: 'sports', ...O('tennis', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.9 } }), colors: ['#d8f03a', '#ffffff'], material: 'rubber' },
-  baseball: { label: 'Baseball', cat: 'sports', ...O('baseball', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.6 } }), colors: ['#f6f1e6', '#d42a2a'], material: 'wood' },
-  eightball: { label: 'Eight ball', cat: 'sports', ...O('eightball', { pat: { cols: [1, 0, 2, 3] }, finish: { rough: 0.05 } }), colors: ['#141418', '#ffffff'], material: 'stone' },
-  beachball: { label: 'Beach ball', cat: 'sports', ...O('beach', { pat: { cols: [1, 2, 3, 0] }, finish: { rough: 0.15 } }), colors: ['#ffffff', '#ff4d5e', '#ffd23f', '#2ec4f1'], material: 'shell' },
+  football: { label: 'Football', cat: 'sports', ...O('football', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.35 } }), colors: ['#f4f4f2', '#141418'], material: 'soccer' },
+  basketball: { label: 'Basketball', cat: 'sports', ...O('basketball', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.55 } }), colors: ['#d8641e', '#1a1414'], material: 'basketball' },
+  tennis: { label: 'Tennis ball', cat: 'sports', ...O('tennis', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.9 } }), colors: ['#cfe83a', '#f4f6ee'], material: 'tennis' },
+  baseball: { label: 'Baseball', cat: 'sports', ...O('baseball', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.6 } }), colors: ['#f3eee2', '#c8202a'], material: 'baseball' },
+  eightball: { label: 'Eight ball', cat: 'sports', ...O('eightball', { pat: { cols: [1, 0, 2, 3] }, finish: { rough: 0.03 } }), colors: ['#0c0c10', '#ffffff'], material: 'billiard' },
+  golf: { label: 'Golf ball', cat: 'sports', ...O('golf', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.35 } }), colors: ['#f7f7f4'], material: 'golf' },
+  volleyball: { label: 'Volleyball', cat: 'sports', ...O('volleyball', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.4 } }), colors: ['#f6f4ee', '#1f5bd8', '#ffcf1f'], material: 'volleyball' },
+  bowling: { label: 'Bowling ball', cat: 'sports', ...O('bowling', { pat: { cols: [0, 1, 2, 3] }, finish: { rough: 0.06 } }), colors: ['#5b1fa8', '#1a1240', '#ff4fd0'], material: 'bowling' },
+  beachball: { label: 'Beach ball', cat: 'sports', ...O('beach', { pat: { cols: [1, 2, 3, 0] }, finish: { rough: 0.15 } }), colors: ['#ffffff', '#ff4d5e', '#ffd23f', '#2ec4f1'], material: 'beach' },
   // critters & faces
   smiley: { label: 'Smiley', cat: 'critters', ...O('face', { pat: { twist: 0, cols: [0, 1, 2, 3] }, finish: { rough: 0.2 } }), colors: ['#ffd23f', '#3a2a14', '#ff7a6a'], material: 'rubber' },
   wink: { label: 'Winky', cat: 'critters', ...O('face', { pat: { twist: 1, cols: [0, 1, 2, 3] }, finish: { rough: 0.2 } }), colors: ['#7fd8ff', '#141a3c', '#ff9ccf'], material: 'rubber' },
