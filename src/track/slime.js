@@ -158,7 +158,8 @@ export class SlimeTank extends Revolution {
     const dx = b.px - this.cx, dz = b.pz - this.cz;
     const rho = Math.hypot(dx, dz);
     const y = b.py - this.cy;
-    if (rho > this.R + 0.3 || y > this.top + 2.5 || y < this.bottom - 0.6) return -1;
+    // (still in the tank anywhere up its glass sleeve, and a little above)
+    if (rho > this.R + 0.3 || y > this.top + this.sleeveH + 2 || y < this.bottom - 0.6) return -1;
     // sinking: progress is how far down it has got
     if (y > this.depth) return Math.max(0, Math.min(this.vLen, this.top - y));
     if (y < 0 && rho < this.hole + 0.2) return this.vLen + this.spiral + Math.min(this.pipe, -y);

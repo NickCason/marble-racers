@@ -9,7 +9,7 @@
 //   surfaces       plastic thunk, glass tink, metal clang
 //   obstacles      bumper boing, peg ticks tuned to a pentatonic scale,
 //                  windmill whap, wrecking-ball bong, door clunk, drain
-//                  gulp, lift click, boost zoop, slime blorp
+//                  gulp, lift click, boost zoop, slime blorp, drone buzz
 
 const TAU = Math.PI * 2;
 
@@ -117,6 +117,15 @@ const VOICES = {
   click: (sr, r) => mix([burst(sr, 0.008, 0.002, 12000, 3000, r)], [modes(sr, 0.04, [{ f: 3500, d: 0.015, g: 0.5 }], r)]),
   zoop: (sr, r) => chirp(sr, 0.32, 300, 1800, 0.22, r, 0.8),
   blorp: (sr, r) => mix([chirp(sr, 0.22, 120, 420, 0.12, r, 0.2, 0.08, 9)], [burst(sr, 0.1, 0.05, 600, 60, r), 0.4]),
+  // the rescue drone's rotors: a buzzy hum that swells and fades
+  buzz: (sr, r) => {
+    const a = chirp(sr, 0.75, 150, 185, 0.5, r, 1.0, 0.18, 46);
+    const b = chirp(sr, 0.75, 302, 360, 0.4, r, 0.6, 0.12, 51);
+    const out = mix([a], [b, 0.5], [burst(sr, 0.75, 0.5, 2500, 400, r), 0.25]);
+    const n = out.length;
+    for (let i = 0; i < n; i++) out[i] *= Math.min(1, i / (sr * 0.12));
+    return out;
+  },
 };
 
 // plinko pegs: a pentatonic xylophone (C6 upward), one voice per note

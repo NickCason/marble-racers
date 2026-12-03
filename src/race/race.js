@@ -49,6 +49,9 @@ export class Racer {
   }
 }
 
+// share of a rescue spent with the drone coming down to the marble
+export const RESCUE_GRAB = 0.18;
+
 export class Race {
   constructor(world, track, defs, opts = {}) {
     this.world = world;
@@ -237,7 +240,7 @@ export class Race {
       }
       if (r.finished) continue;
       // fell off: no piece for a while, or far below the track
-      if (r.lostFor > 1.1 || b.py < tr.minY - 6) {
+      if (r.lostFor > 0.7 || b.py < tr.minY - 4) {
         this._startRescue(r, 'off');
         continue;
       }
@@ -253,13 +256,13 @@ export class Race {
       // sinking through slime is slow on purpose (bubbles can hold a marble
       // up a while): only rescue if it's been very long
       if (route[r.piece] && route[r.piece].slow && since < 20) continue;
-      if (since > 5 && r.avgSpeed < 1.0 && r.nudges < 2 + r.rescues * 2) {
+      if (since > 4 && r.avgSpeed < 1.0 && r.nudges < 2 + r.rescues * 2) {
         r.nudges++;
-        r.bestAt = this.t - 2.5; // next nudge in 2.5 s if still stuck
+        r.bestAt = this.t - 2; // next nudge in 2 s if still stuck
         const pt = tr.pointAt(r.s);
         b.vx += pt.dx * 3.5; b.vy += pt.dy * 3.5 + 1.5; b.vz += pt.dz * 3.5;
         this.emit('nudge', { racer: r });
-      } else if ((since > 11 && r.avgSpeed < 1.0) || since > 24) {
+      } else if ((since > 8 && r.avgSpeed < 1.0) || since > 18) {
         this._startRescue(r, 'stuck');
       }
     }
@@ -447,7 +450,9 @@ export class Race {
       } else break;
     }
     const sp = this.track.spawnAt(target, b.r);
-    r.rescue = { t: 0, dur: 1.5, from: [b.px, b.py, b.pz], to: sp, why };
+    // quick: under a second for a short hop, a little more for a long one
+    const dist = Math.hypot(sp.x - b.px, sp.y - b.py, sp.z - b.pz);
+    r.rescue = { t: 0, dur: Math.min(1.1, 0.75 + dist * 0.012), from: [b.px, b.py, b.pz], to: sp, why };
     r.rescues++;
     r.lostFor = 0;
     b.frozen = true;
@@ -464,14 +469,15 @@ export class Race {
       q.t += dt;
       const b = r.ball;
       const f = Math.min(1, q.t / q.dur);
-      const e = f * f * (3 - 2 * f);
       const to = q.to;
-      const lift = Math.max(q.from[1], to.y) + 4;
-      // up, over, down: a drone's carry
+      // the drone swoops in (the marble waits), lifts it up, over and down
+      const u = Math.max(0, Math.min(1, (f - RESCUE_GRAB) / (1 - RESCUE_GRAB)));
+      const e = u * u * (3 - 2 * u);
       const x = q.from[0] + (to.x - q.from[0]) * e;
       const z = q.from[2] + (to.z - q.from[2]) * e;
       const yLin = q.from[1] + (to.y - q.from[1]) * e;
-      const y = yLin + (lift - Math.max(q.from[1], to.y)) * Math.sin(Math.PI * f) + (f < 1 ? 0 : 0);
+      const hop = Math.min(3, 1.2 + Math.hypot(to.x - q.from[0], to.z - q.from[2]) * 0.08);
+      const y = yLin + hop * Math.sin(Math.PI * u);
       b.px = x; b.py = y; b.pz = z;
       b.sx = x; b.sy = y; b.sz = z;
       if (f >= 1) {

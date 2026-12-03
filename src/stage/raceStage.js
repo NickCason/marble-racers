@@ -11,6 +11,7 @@ import { World } from '../physics/world.js';
 import { generateTrack } from '../track/generator.js';
 import { TrackView, CUT } from '../render/trackView.js';
 import { updateCaustics, clearCaustics, withCaustics } from '../render/caustics.js';
+import { RescueDrones } from '../render/drone.js';
 import { GlassPass } from '../render/glassPass.js';
 import { MarbleView } from '../render/marbleView.js';
 import { Race } from '../race/race.js';
@@ -66,6 +67,7 @@ export class RaceStage {
     drawRng.shuffle(order);
     this.race = new Race(this.world, this.track, cfg.defs, { gridOrder: order, onEvent: (e) => this.onEvent(e), laps: this.laps });
     clearCaustics();
+    this.drones = new RescueDrones(this.scene);
     this.views = this.race.racers.map((r) => {
       const v = new MarbleView(r.def, this.env);
       v.setRadius(r.ball.r);
@@ -394,6 +396,11 @@ export class RaceStage {
         if (r.ride) v.cart.position.set(r.ball.px, r.ball.py - r.ball.r - 0.07, r.ball.pz);
       }
     }
+    // rescue drones fly above the marbles they carry
+    this.drones.update(dt, this.race.racers, (type, b) => {
+      if (type === 'grab') this._soundAt('buzz', b.px, b.py, b.pz, 0.8);
+      else this._soundAt('zoop', b.px, b.py, b.pz, 0.6, 1.5);
+    });
     this._shadows();
     this._caustics();
     this.trackView.update(this.world.t);
@@ -672,6 +679,7 @@ export class RaceStage {
     this.disposed = true;
     CUT.uCutOn.value = 0;
     clearCaustics();
+    this.drones.dispose();
     this.glass.dispose();
     this.scenery.dispose();
     this.director.dispose();
