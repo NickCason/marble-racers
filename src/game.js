@@ -160,9 +160,9 @@ export class Game {
 
   // a brand-new track: its own scene is picked now (the generator names it
   // for that place)
-  newTrackJob(racers, length) {
+  newTrackJob(racers, length, honey = false) {
     const seed = randomSeed();
-    return this.buildTrack(seed, { racers, length, scene: newTrackScene(seed) });
+    return this.buildTrack(seed, { racers, length, scene: newTrackScene(seed), ...(honey ? { honey: true } : {}) });
   }
 
   newTrackRecord(profile, built, length) {
@@ -534,7 +534,7 @@ export class Game {
     const drawTracks = () => {
       tracks.innerHTML = '';
       const row = (id, name, sub) => {
-        const del = id === 'new' ? null : h('button', { class: 'track-del', 'aria-label': `Delete ${name}`, onclick: (e) => {
+        const del = id === 'new' || id === 'honey' ? null : h('button', { class: 'track-del', 'aria-label': `Delete ${name}`, onclick: (e) => {
           e.stopPropagation();
           if (!confirm(`Delete the track "${name}"? You can't get it back.`)) return;
           store.removeTrack(p, id);
@@ -542,9 +542,10 @@ export class Game {
           this.sound.pop();
           drawTracks();
         } }, icon('trash'));
-        return h('div', { class: 'track-row tap' + (trackSel === id ? ' on' : ''), onclick: () => { trackSel = id; this.sound.pop(); drawTracks(); } }, icon(id === 'new' ? 'dice' : 'track'), h('div', { class: 'grow' }, h('div', { class: 'tn' }, name), h('div', { class: 'ts' }, sub)), del);
+        return h('div', { class: 'track-row tap' + (trackSel === id ? ' on' : ''), onclick: () => { trackSel = id; this.sound.pop(); drawTracks(); } }, icon(id === 'new' || id === 'honey' ? 'dice' : 'track'), h('div', { class: 'grow' }, h('div', { class: 'tn' }, name), h('div', { class: 'ts' }, sub)), del);
       };
       tracks.appendChild(row('new', 'A brand-new track', 'Made up just now, never raced'));
+      tracks.appendChild(row('honey', 'A honeycomb track', 'Brand-new, and every piece a hexagon'));
       for (const t of p.tracks) tracks.appendChild(row(t.id, t.name, t.best ? `Record ${fmtTime(t.best.time)} by ${t.best.name}` : 'No record yet'));
     };
     const lenSeg = h('div', { class: 'seg' });
@@ -589,8 +590,8 @@ export class Game {
     const go = () => {
       store.setSetting('racers', count);
       const defs = all.filter((x) => chosen.has(x.def.id)).map((x) => x.def);
-      const track = trackSel === 'new' ? null : p.tracks.find((t) => t.id === trackSel);
-      this.startRace({ profile: p, track, picked: defs, count, length, laps, scene: sceneSel === 'auto' ? null : sceneSel, theme: themeSel === 'auto' ? null : themeSel });
+      const track = trackSel === 'new' || trackSel === 'honey' ? null : p.tracks.find((t) => t.id === trackSel);
+      this.startRace({ profile: p, track, honey: trackSel === 'honey', picked: defs, count, length, laps, scene: sceneSel === 'auto' ? null : sceneSel, theme: themeSel === 'auto' ? null : themeSel });
     };
     const scr = h(
       'div',
@@ -657,11 +658,11 @@ export class Game {
     if (o.track) {
       const track = o.track;
       // (a track saved with its own scene goes there unless one was picked)
-      this._raceStage({ ...base, scene: base.scene || track.scene || null, trackScene: track.scene || null, seed: track.seed, length: track.length, build: { mode: 'print' }, onDone: (results) => this.results(results, o, track) });
+      this._raceStage({ ...base, scene: base.scene || track.scene || null, theme: base.theme || (track.honey ? 'honey' : null), honey: !!track.honey, trackScene: track.scene || null, seed: track.seed, length: track.length, build: { mode: 'print' }, onDone: (results) => this.results(results, o, track) });
       return;
     }
     const length = o.length || 'medium';
-    const job = o.job || this.newTrackJob(Math.max(12, o.count), length);
+    const job = o.job || this.newTrackJob(Math.max(12, o.count), length, !!o.honey);
     this._raceNewTrack(o, base, job, length);
   }
 
@@ -697,9 +698,12 @@ export class Game {
     // another was picked, and it stays the same from one design to the next
     const own = (job.opts && job.opts.scene) || newTrackScene(job.seed);
     const scene = base.scene || own;
+    const honey = !!(job.opts && job.opts.honey);
     const cfgFor = (seed, fast) => ({
       ...base,
       scene,
+      theme: base.theme || (honey ? 'honey' : null),
+      honey,
       trackScene: own,
       seed,
       length,
@@ -724,12 +728,12 @@ export class Game {
       if (!built.ok) {
         // nothing passed: one more go with a fresh design
         if (attempt < 1) {
-          const job2 = this.newTrackJob(job.opts.racers, length);
+          const job2 = this.newTrackJob(job.opts.racers, length, honey);
           stage.buildFail(() => this._raceNewTrack(o, { ...base, scene }, job2, length, attempt + 1));
         } else this.home();
         return;
       }
-      rec = store.addTrack(p, { ...this.newTrackRecord(p, built, length), scene: own });
+      rec = store.addTrack(p, { ...this.newTrackRecord(p, built, length), scene: own, ...(honey ? { honey: true } : {}) });
       validated = true;
       if (built.seed === showing) stage.buildPass();
       else show(built.seed);

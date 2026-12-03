@@ -55,7 +55,7 @@ export class RaceStage {
     const sky = cfg.sky || sc.sky || rng.weighted(sc.skies);
     this.env = new Environment(app.renderer, this.scene, sky);
     this.world = new World();
-    this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium', scene: cfg.trackScene || undefined });
+    this.track = generateTrack(this.world, cfg.seed, { racers: cfg.defs.length, length: cfg.length || 'medium', scene: cfg.trackScene || undefined, honey: !!cfg.honey });
     this.laps = cfg.laps || 1;
     // what the course is made of: the chosen theme, or the scene's own
     this.theme = themeFor(cfg.theme, this.sceneKind);

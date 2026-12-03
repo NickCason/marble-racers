@@ -54,8 +54,9 @@ export class Soot {
       const prof = p.profile;
       if (prof.kind === 'rails' || p.spin) continue;
       const round = prof.kind === 'tube' || prof.kind === 'half';
+      const hex = prof.kind === 'hex' || prof.kind === 'hextube';
       const R = round ? prof.w / 2 : 0;
-      const half = round ? Math.min(0.5, R * 0.45) : Math.max(0.3, Math.min(0.9, prof.w / 2 - (prof.rf ?? 0.5) - 0.05));
+      const half = round ? Math.min(0.5, R * 0.45) : hex ? prof.w / 4 - 0.05 : Math.max(0.3, Math.min(0.9, prof.w / 2 - (prof.rf ?? 0.5) - 0.05));
       for (let s = 0.25; s < p.len - 0.25; s += 0.09) {
         const f = p.frameAtS(s);
         for (let k = 0; k < 9; k++) {

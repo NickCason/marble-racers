@@ -32,13 +32,51 @@ const TAU = Math.PI * 2;
 //   flat   wide tray with low lips                       {w, h}
 //   v      V groove                                       {w, h}
 // `t` is the wall thickness for every kind.
+// A track style can swap the shapes of a whole track: honey mode makes
+// every channel a hexagon (open ones and closed tubes). Set while a track is
+// generated (track/generator.js), then put back.
+let STYLE = null;
+const STYLES = {
+  honey: { u: 'hex', half: 'hex', flat: 'hex', v: 'hex', tube: 'hextube' },
+};
+export function setProfileStyle(style) {
+  STYLE = (style && STYLES[style]) || null;
+}
+
 export function makeProfile(kind, p) {
+  if (STYLE && STYLE[kind]) kind = STYLE[kind];
   const t = p.t ?? 0.14;
   const prims = [];
   const w = p.w;
-  // a tube's height is its diameter (the physics culls contacts above h)
-  const h = kind === 'tube' ? w : p.h ?? 1.0;
+  // a tube's height is its diameter (the physics culls contacts above h);
+  // a hexagonal tube's is twice its apothem
+  const h = kind === 'tube' ? w : kind === 'hextube' ? w * 0.8660254 : p.h ?? 1.0;
   switch (kind) {
+    case 'hex': {
+      // the bottom half of a hexagon standing on a flat: a flat floor, walls
+      // leaning out at 60 degrees to the widest point, then leaning back in
+      // up to the rim (w across at the widest)
+      const R = w / 2, a = R * 0.8660254;
+      const top = Math.min(h, 2 * a - 0.05);
+      // always five pieces (a blend from short walls to tall ones keeps
+      // the same outline): tall walls bend at the widest point, short ones
+      // are split halfway up
+      const x = (y) => (y <= a ? R / 2 + (R / 2) * (y / a) : R - (R / 2) * ((y - a) / a));
+      const ym = top > a ? a : top / 2;
+      prims.push(seg(-x(top), top, -x(ym), ym));
+      prims.push(seg(-x(ym), ym, -R / 2, 0));
+      prims.push(seg(-R / 2, 0, R / 2, 0));
+      prims.push(seg(R / 2, 0, x(ym), ym));
+      prims.push(seg(x(ym), ym, x(top), top));
+      break;
+    }
+    case 'hextube': {
+      // a closed hexagonal pipe on a flat, floor at y = 0
+      const R = w / 2, a = R * 0.8660254;
+      const pts = [[-R / 2, 0], [R / 2, 0], [R, a], [R / 2, 2 * a], [-R / 2, 2 * a], [-R, a], [-R / 2, 0]];
+      for (let i = 0; i < pts.length - 1; i++) prims.push(seg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]));
+      break;
+    }
     case 'u': {
       const rf = Math.min(p.rf ?? 0.45, w * 0.3, h * 0.9);
       const x = w / 2;
@@ -111,7 +149,7 @@ export function makeProfile(kind, p) {
   // one-sided walls: anything whose centre is inside the channel's outline
   // is always pushed further in (never out through a wall it's crossed)
   const oneSided = kind !== 'rails';
-  return { kind, t, w, h, prims, closed: kind === 'tube', oneSided, params: { ...p, t } };
+  return { kind, t, w, h, prims, closed: kind === 'tube' || kind === 'hextube', oneSided, params: { ...p, t } };
 }
 
 // Lerp two profiles of the same kind (used for flared catchers and

@@ -23,6 +23,7 @@ import { SlimeTank } from './slime.js';
 import { Board, TunnelTube } from './board.js';
 import { StartPlate, StartFunnel } from './startgate.js';
 import { Tumbler } from './tumbler.js';
+import { setProfileStyle } from '../physics/profile.js';
 import { defaultScene } from '../scenes.js';
 
 const DEG = Math.PI / 180;
@@ -98,7 +99,15 @@ class Occ {
 // ---------------------------------------------------------------------------
 export function generateTrack(world, seed, opts = {}) {
   const gen = new Generator(world, seed, opts);
-  return gen.build();
+  // honey mode: every channel a hexagon (physics/profile.js)
+  setProfileStyle(opts.honey ? 'honey' : null);
+  try {
+    const track = gen.build();
+    track.honey = !!opts.honey;
+    return track;
+  } finally {
+    setProfileStyle(null);
+  }
 }
 
 class Generator {
@@ -110,6 +119,9 @@ class Generator {
     this.size = LENGTHS[opts.length || 'medium'];
     this.racers = opts.racers ?? 12;
     this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, hammers: true, slime: true, board: true, ...(opts.features || {}) };
+    // honey mode: rails aren't hexagons, and bumpers and hammers need a
+    // wide flat floor a hexagon doesn't have (marbles got pinned)
+    if (opts.honey) Object.assign(this.feat, { rails: false, bumpers: false, hammers: false });
     this.occ = new Occ(1);
     this.steps = [];
     this.g = 0; // route length so far
@@ -236,7 +248,7 @@ class Generator {
   // Add a channel to a step.
   addChannel(step, frames, prof, opts = {}) {
     const prev = step.route.length ? step.route[step.route.length - 1] : this.lastPiece();
-    if (prev && prev.type === 'channel' && prev.profile.kind === 'tube' && (prof.kind === 'u' || prof.kind === 'half') && !opts.profileB) {
+    if (prev && prev.type === 'channel' && prev.profile.closed && (prof.kind === 'u' || prof.kind === 'half' || prof.kind === 'hex') && !opts.profileB) {
       // marbles ride high round a tube's walls; give them tall walls to come
       // down into over the first few units
       const len = Math.hypot(frames[frames.length - 1].p[0] - frames[0].p[0], frames[frames.length - 1].p[1] - frames[0].p[1], frames[frames.length - 1].p[2] - frames[0].p[2]) || 1;

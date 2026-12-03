@@ -16,17 +16,17 @@ try {
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL0);
   await page.waitForFunction(() => window.mr?.game);
-  await ev(async ([seed, theme, scene]) => {
+  await ev(async ([seed, theme, scene, honey]) => {
     const { game } = window.mr;
     const { makeMarble } = await import('/src/marbles/catalog.js');
     const p = game.store.addProfile('Leo', '#2ec4f1');
     const a = makeMarble('ink', { name: 'Rainbow Rocket' }, 5);
     game.store.addMarble(p, a);
     game.store.setSetting('camera', 'tv');
-    const t = game.store.addTrack(p, { id: 't1', seed, name: 'Test', owner: 'Leo', length: 'medium', created: Date.now(), best: null });
-    game.startRace({ profile: p, track: t, picked: [a], count: 10, length: 'medium', theme, scene: scene || null });
-  }, [seed, theme, scene]);
-  await page.waitForFunction(() => window.mr.game.raceStage?.race?.state === 'running', null, { timeout: 40000 });
+    const t = game.store.addTrack(p, { id: 't1', seed, name: 'Test', owner: 'Leo', length: 'medium', created: Date.now(), best: null, ...(honey ? { honey: true } : {}) });
+    game.startRace({ profile: p, track: t, picked: [a], count: 10, length: 'medium', theme: theme === 'auto' ? null : theme, scene: scene || null });
+  }, [seed, theme, scene, !!process.env.HONEY]);
+  await page.waitForFunction(() => window.mr.game.raceStage?.race?.state === 'running', null, { timeout: 90000 });
   await ev(() => { document.getElementById('ui').style.visibility = 'hidden'; });
   // the whole course from up and away
   await ev(() => {
@@ -49,6 +49,7 @@ try {
     cam.lookAt(cx, cy - r * 0.05, cz);
     window.__box = box;
   });
+  if (process.env.JOINTS) await ev(() => { window.__joints = true; });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${out}-wide.png` });
   console.log('wide', JSON.stringify(await ev(() => window.__box)));
@@ -56,16 +57,19 @@ try {
   for (let k = 0; k < 3; k++) {
     const got = await ev((k) => {
       const s = window.mr.game.raceStage;
-      const chans = s.track.route.filter((p) => p.type === 'channel' && p.path && p.path.n > 8 && s.trackView.styleOf(p) !== 'glass');
+      let chans = s.track.route.filter((p) => p.type === 'channel' && p.path && p.path.n > 8 && s.trackView.styleOf(p) !== 'glass');
+      // JOINTS: look at where pieces of different colours meet instead
+      if (window.__joints) chans = s.track.route.filter((p, i) => i > 0 && p.type === 'channel' && s.track.route[i - 1].type === 'channel' && s.track.route[i - 1].color !== p.color && s.trackView.styleOf(p) !== 'glass');
       const p = chans[Math.min(chans.length - 1, 1 + k * 2)];
       if (!p) return null;
       const P = p.path;
-      const i = Math.floor(P.n / 2);
+      const i = window.__joints ? 0 : Math.floor(P.n / 2);
       const x = P.cx[i], y = P.cy[i], z = P.cz[i];
       const tx = P.tx[i], tz = P.tz[i];
       const h = Math.hypot(tx, tz) || 1;
       const cam = s.camera;
-      cam.position.set(x - (tz / h) * 5 - (tx / h) * 3, y + 3.2, z + (tx / h) * 5 - (tz / h) * 3);
+      const D = window.__joints ? 0.55 : 1;
+      cam.position.set(x - (tz / h) * 5 * D - (tx / h) * 3 * D, y + 3.2 * D, z + (tx / h) * 5 * D - (tz / h) * 3 * D);
       cam.lookAt(x, y - 0.3, z);
       return [p.index, p.color, s.trackView.styleOf(p)];
     }, k);
