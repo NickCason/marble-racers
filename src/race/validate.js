@@ -5,6 +5,7 @@
 import { World } from '../physics/world.js';
 import { generateTrack } from '../track/generator.js';
 import { Race } from './race.js';
+import { RNG } from '../rng.js';
 
 export const TEST_FIELD = [
   { name: 'Glassy', material: 'glass', size: 'std' },
@@ -26,7 +27,8 @@ export function testRace(seed, opts = {}, field = TEST_FIELD) {
   } catch (e) {
     return { ok: false, why: 'gen: ' + e.message, seed };
   }
-  const race = new Race(world, track, field, { maxTime: opts.maxTime ?? 240, afterWinner: 60 });
+  const rr = new RNG('race:' + seed);
+  const race = new Race(world, track, field, { maxTime: opts.maxTime ?? 240, afterWinner: 60, rand: () => rr.float(0, 1) });
   // settle on the grid, then go
   for (let i = 0; i < 120; i++) world.step();
   race.go();

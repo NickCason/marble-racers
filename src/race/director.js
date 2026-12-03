@@ -160,6 +160,8 @@ export class Director {
       this._intro(dt);
     } else if (this.hold && this.mode !== 'free') {
       this._startShot();
+    } else if (this.pen && this.mode === 'tv') {
+      this._penShot();
     } else if (this.mode === 'free') {
       this.controls.update();
       this.pos.copy(this.camera.position);
@@ -246,6 +248,23 @@ export class Director {
     this.wantPos.set(s.px - s.tx * 6 + s.bx * 4.5, s.py - s.ty * 6 + s.by * 4.5, s.pz - s.tz * 6 + s.bz * 4.5);
     this.wantLook.set(s.px + s.tx * 2, s.py, s.pz + s.tz * 2);
     this.wantFov = 48;
+  }
+
+  // a regroup pen: from upstream and above, the pile, the doors and the
+  // lamps all in view
+  _penShot() {
+    const doors = this.pen.gates;
+    const f = doors[0].f;
+    let cx = 0, cy = 0, cz = 0;
+    for (const d of doors) {
+      cx += d.f.px / doors.length;
+      cy += d.f.py / doors.length;
+      cz += d.f.pz / doors.length;
+    }
+    const side = this.pen.side ?? (this.pen.side = this._rand() < 0.5 ? -1 : 1);
+    this.wantPos.set(cx - f.tx * 10 + f.bx * 5.6 + f.nx * side * 2.4, cy - f.ty * 10 + f.by * 5.6 + f.ny * side * 2.4, cz - f.tz * 10 + f.bz * 5.6 + f.nz * side * 2.4);
+    this.wantLook.set(cx - f.tx * 2 + f.bx * 1.7, cy - f.ty * 2 + f.by * 1.7, cz - f.tz * 2 + f.bz * 1.7);
+    this.wantFov = this.camera.aspect < 0.9 ? 62 : 50;
   }
 
   _follow(dt, r) {

@@ -57,6 +57,7 @@ export class Race {
     this.onEvent = opts.onEvent || null;
     this.countdown = 0;
     this._lastFeatureLabel = null;
+    this.rand = opts.rand || Math.random;
     // place marbles on the grid (shuffled order = the draw)
     const slots = track.slots;
     const order = opts.gridOrder || defs.map((_, i) => i);
@@ -150,6 +151,7 @@ export class Race {
     }
     const tr = this.track;
     const route = tr.route;
+    for (const H of tr.holds) this._hold(H);
     for (const r of this.racers) {
       const b = r.ball;
       r.speed = b.speed();
@@ -203,6 +205,11 @@ export class Race {
       // stuck: barely moving and no new best for a while (orbiting in a
       // funnel or bouncing on plinko pegs is moving, not stuck); or no new
       // best for very long whatever it's doing (rocking in a dip)
+      // waiting at a red light is not being stuck
+      if (r.held) {
+        r.bestAt = this.t;
+        continue;
+      }
       const since = this.t - r.bestAt;
       if (since > 5 && r.avgSpeed < 1.0 && r.nudges < 2 + r.rescues * 2) {
         r.nudges++;
@@ -217,6 +224,64 @@ export class Race {
     this._rescues(dt);
     this._rank();
     if (this.t > this.maxTime || (this.finishers > 0 && this.t - this.winnerTime > this.afterWinner)) this._end();
+  }
+
+  // A regroup pen: red while the leaders wait for the pack, amber once
+  // everyone still racing is in (or the wait has gone on long enough), then
+  // its doors drop one at a time in a random order.
+  _hold(H) {
+    if (H.done) return;
+    const gates = H.gates;
+    let inside = 0, active = 0;
+    for (const r of this.racers) {
+      r.held = false;
+      if (r.finished) continue;
+      active++;
+      if (r.progress >= H.s0 && r.progress <= H.sGate + 1) {
+        inside++;
+        if (!H.release) r.held = true;
+      } else if (!H.release && r.progress > H.sGate + 1 && !r.escaped) {
+        // got past a closed door (tests count these)
+        r.escaped = true;
+        H.escaped = (H.escaped || 0) + 1;
+      }
+    }
+    if (H.release) {
+      // doors drop on their turn
+      let open = 0;
+      for (const d of H.release) {
+        if (!d.gate.opening && this.t >= d.at) {
+          d.gate.opening = true;
+          d.gate.light = 'green';
+          this.emit('hold', { phase: open === 0 && d === H.release[0] ? 'green' : 'door', door: d.gate, hold: H });
+        }
+        if (d.gate.opening) open++;
+      }
+      // the last door down: the pen is just track again
+      if (open === H.release.length && this.t >= H.release[H.release.length - 1].at + 1) H.done = true;
+      return;
+    }
+    if (!inside) return;
+    if (H.t0 === null) {
+      H.t0 = this.t;
+      for (const g of gates) g.light = 'red';
+      this.emit('hold', { phase: 'red', hold: H });
+    }
+    const waited = this.t - H.t0;
+    if (H.amber === null && (inside >= active || waited >= H.maxWait)) {
+      H.amber = this.t;
+      for (const g of gates) g.light = 'amber';
+      this.emit('hold', { phase: 'amber', inside, active, hold: H });
+    }
+    if (H.amber !== null && this.t - H.amber >= 1.4) {
+      const order = gates.slice();
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rand() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      H.release = order.map((gate, i) => ({ gate, at: this.t + i * 0.9 }));
+      for (const r of this.racers) r.held = false;
+    }
   }
 
   _startRescue(r, why) {
@@ -288,7 +353,11 @@ export class Race {
     const list = this.racers.slice().sort((a, b) => {
       if (a.finished !== b.finished) return a.finished ? -1 : 1;
       if (a.finished) return a.finishTime - b.finishTime;
-      return b.progress - a.progress;
+      // a little stickiness: marbles side by side (a pile at a red light,
+      // a pack) don't swap places every frame
+      const d = b.progress - a.progress;
+      if (Math.abs(d) < 0.3 && a.place && b.place) return a.place - b.place;
+      return d;
     });
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
@@ -297,7 +366,7 @@ export class Race {
     }
     this.order = list;
     this.leader = list[0];
-    if (this.state === 'running' && prevLeader && this.leader !== prevLeader && !this.leader.finished) {
+    if (this.state === 'running' && prevLeader && this.leader !== prevLeader && !this.leader.finished && !this.leader.held && !prevLeader.held) {
       this.emit('lead', { racer: this.leader, from: prevLeader });
     }
     // gaps: distance behind the leader / leader's speed

@@ -103,7 +103,7 @@ class Generator {
     this.opts = opts;
     this.size = LENGTHS[opts.length || 'medium'];
     this.racers = opts.racers ?? 12;
-    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, ...(opts.features || {}) };
+    this.feat = { loop: true, jump: true, funnel: true, plinko: true, drop: true, bumpers: true, paddles: true, tumbler: true, boost: true, rails: true, tube: true, regroup: true, ...(opts.features || {}) };
     this.occ = new Occ(1);
     this.steps = [];
     this.g = 0; // route length so far
@@ -202,6 +202,7 @@ class Generator {
     this.v = step.v0;
     this.t = step.turtleBefore;
     this.counts[step.type]--;
+    if (step.type === 'regroup') this.regroupUndos = (this.regroupUndos || 0) + 1;
     this.log.push(`undo ${step.type}`);
     return true;
   }
@@ -285,6 +286,15 @@ class Generator {
     return dot >= 0 ? 1 : -1;
   }
 
+  // heading toward the middle (or already near it)?
+  headingInward() {
+    const t = this.t;
+    const d = Math.hypot(t.x, t.z);
+    if (d < this.size.Rmax * 0.3) return true;
+    // heading in (x, z) is (sin yaw, cos yaw) (path.js turtle forward)
+    return (Math.sin(t.yaw) * -t.x + Math.cos(t.yaw) * -t.z) / d > 0.2;
+  }
+
   distFromCentre() {
     return Math.hypot(this.t.x, this.t.z);
   }
@@ -306,14 +316,22 @@ class Generator {
     let guard = 0;
     let lastType = 'start';
     let specials = 0;
+    const hTotal = this.t.y - yFinish;
     while (guard++ < 400) {
       const h = this.t.y - yFinish;
       if (h < 9) break;
-      const type = this.chooseFeature(h, lastType, specials);
+      // one regroup per race, a bit past halfway down, while heading inward
+      // (the pen is a long wide straight: pointed outward it corners the
+      // rest of the track). Two goes at most if what follows can't fit.
+      let type = null;
+      if (this.feat.regroup && !this.counts.regroup && (this.regroupUndos || 0) < 2 && h < hTotal * 0.6 && h > 14 && !SPECIAL.has(lastType) && this.headingInward()) type = 'regroup';
+      type = type || this.chooseFeature(h, lastType, specials);
       const ok = this.tryFeature(type);
       if (ok) {
         fails = 0;
         lastType = type;
+        // the pack leaves the pen together: send it straight into a shuffler
+        this.mixNext = type === 'regroup';
         if (SPECIAL.has(type)) specials++;
         if (rng.chance(0.35)) this.curColor = this.nextColor();
         continue;
@@ -339,6 +357,17 @@ class Generator {
     const rng = this.rng;
     const c = (k) => this.counts[k] || 0;
     const v = this.v;
+    if (this.mixNext) {
+      this.mixNext = false;
+      const f = this.feat;
+      const mix = {
+        plinko: f.plinko && h > 15 && c('plinko') < 2 ? 10 : 0,
+        bumpers: f.bumpers && c('bumpers') < 3 ? 8 : 0,
+        paddles: f.paddles && c('paddles') < 3 ? 7 : 0,
+        funnel: f.funnel && h > 12 && c('funnel') < 3 ? 6 : 0,
+      };
+      if (Object.values(mix).some((x) => x > 0)) return rng.weighted(mix);
+    }
     const far = this.distFromCentre() > this.size.Rmax * 0.62;
     const f = this.feat;
     const w = {
@@ -594,6 +623,49 @@ class Generator {
       this.addChannel(step, B.straight(step.turtle, 2, this.t.pitch), this.profileFor('std'), {});
       this.addChannel(step, B.straight(step.turtle, L, -5 * DEG), tube, { kind: 'tumbler', spin: this.rng.sign() * this.rng.float(3, 4.5), material: 'glass', feature: 'THE TUMBLER' });
       this.addChannel(step, B.straight(step.turtle, 2, -5 * DEG), this.profileFor('std'), {});
+      return step;
+    });
+  }
+
+  // ---- the regroup: a wide pen with a gate under a traffic light. The
+  // leaders wait at the red light until the pack has caught up (or the wait
+  // gets long), then everyone restarts side by side: the gaps are gone and
+  // the race is wide open again. The Race runs the light (race.js _hold).
+  f_regroup() {
+    return this.attempt(() => {
+      const step = this.begin('regroup');
+      const t = step.turtle;
+      const N = this.racers;
+      const cols = Math.min(6, Math.max(3, Math.ceil(N / 3)));
+      const rows = Math.ceil(N / cols);
+      const Wt = cols * 1.38 + 0.6;
+      const La = rows * 1.5 + 3.2;
+      const pitch = -5 * DEG;
+      const narrow = makeProfile('u', { w: 2.8, h: 2.0, rf: 0.5 });
+      const wide = makeProfile('u', { w: Wt, h: 2.0, rf: 0.5 });
+      const blend = (x) => x * x * (3 - 2 * x);
+      this.addChannel(step, B.straight(t, 5, pitch), narrow, { kind: 'regroup', profileB: wide, blend });
+      const pen = this.addChannel(step, B.straight(t, La, pitch), wide, { kind: 'regroup', feature: 'RED LIGHT' });
+      // everyone leaves from a standstill
+      step.v1 = 2.5;
+      this.addChannel(step, B.straight(t, 5, pitch), wide, { kind: 'regroup', profileB: makeProfile('u', { w: 2.8, h: 1.6, rf: 0.5 }), blend });
+      // the gate is split into doors that drop one at a time in a random
+      // order: whoever waits behind the first door gets the jump
+      const gateLocal = La - 0.7;
+      const gf = pen.frameAtS(gateLocal);
+      const nDoors = cols >= 4 ? 3 : 2;
+      const dw = (Wt - 0.1) / nDoors;
+      const gates = [];
+      for (let k = 0; k < nDoors; k++) {
+        const lat = -(Wt - 0.1) / 2 + dw * (k + 0.5);
+        const f = { ...gf, px: gf.px + gf.nx * lat, py: gf.py + gf.ny * lat, pz: gf.pz + gf.nz * lat };
+        const g = new Gate(f, dw - 0.03, 2.4); // taller than the walls: a fast arrival can bounce off the pile
+        g.kind = 'hold';
+        g.light = 'off';
+        gates.push(g);
+        step.extras.push(g);
+      }
+      step.hold = { gates, pen, gateLocal, maxWait: 9 };
       return step;
     });
   }
@@ -946,6 +1018,10 @@ class Generator {
         track.finishPiece = step.finishPiece;
       }
       if (step.bowl) track.bowl = step.bowl;
+      if (step.hold) {
+        const H = step.hold;
+        track.holds.push({ gates: H.gates, s0: H.pen.s0 - 5, sGate: H.pen.s0 + H.gateLocal, maxWait: H.maxWait, t0: null, amber: null, release: null, done: false });
+      }
       if (step.pole) track.supports.push({ type: 'pole', ...step.pole });
     }
     track.gate = gate;

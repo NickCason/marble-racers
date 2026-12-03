@@ -26,6 +26,7 @@ const SAY_FEATURE = {
   'BOOST STRIP': 'Boost!',
   'THE TUMBLER': 'Into the tumbler!',
   'THE RAILS': 'Onto the rails!',
+  'RED LIGHT': 'Red light ahead!',
 };
 
 export class RaceStage {
@@ -206,6 +207,26 @@ export class RaceStage {
         this.hud.callout(`Rescue drone for <b>${name(e.racer)}</b>`);
         g.sound.whoosh();
       }
+    } else if (e.type === 'hold') {
+      // the regroup pen's light
+      if (e.phase === 'red') {
+        this.hud.callout('Red light! <b>Everybody wait</b>');
+        g.sound.beep(false);
+        g.announcer.say('Red light! Everybody wait for the others!', 2);
+        this.director.pen = e.hold;
+        this.penUntil = Infinity;
+      } else if (e.phase === 'amber') {
+        this.hud.callout('Get ready…');
+        g.sound.beep(false);
+      } else if (e.phase === 'green') {
+        this.hud.callout('<b>Green!</b> Which door is first?');
+        g.sound.beep(true);
+        g.sound.cheer(0.7, 2);
+        g.announcer.say('Green light! Go, go, go!', 2);
+        this.penUntil = this.race.t + 2.8;
+      } else if (e.phase === 'door') {
+        g.sound.beep(true);
+      }
     } else if (e.type === 'done') {
       this.phase = 'done';
       this.doneT = 0;
@@ -221,6 +242,7 @@ export class RaceStage {
       return;
     }
     this.phaseT += dt;
+    if (this.director.pen && this.race.t > (this.penUntil ?? 0)) this.director.pen = null;
     // physics (fixed steps; speed changes how much race time a frame gets)
     if (this.phase !== 'intro') {
       this.acc += dt * this.speed;

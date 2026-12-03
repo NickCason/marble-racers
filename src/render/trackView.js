@@ -333,9 +333,68 @@ export class TrackView {
     const upd = () => m.position.set(...p.C);
     upd();
     this.animated.push({ update: upd });
-    if (p.kind === 'gate') {
+    if (p.kind === 'gate' || p.kind === 'hold') {
       // stripes
       m.material = new THREE.MeshStandardMaterial({ map: gateTexture(), roughness: 0.4 });
+    }
+  }
+
+  // A regroup pen's gantry: a RED LIGHT banner and a lamp over each door
+  // that goes red while the leaders wait, amber, then green as its door
+  // drops.
+  holdGantry(H, archM) {
+    const doors = H.gates;
+    const n = doors.length;
+    const c = [0, 0, 0];
+    for (const d of doors) for (let k = 0; k < 3; k++) c[k] += [d.f.px, d.f.py, d.f.pz][k] / n;
+    const f = doors[0].f;
+    const width = doors.reduce((a, d) => a + d.width, 0) + 0.1 * n;
+    const N = new THREE.Vector3(f.nx, f.ny, f.nz), Bv = new THREE.Vector3(f.bx, f.by, f.bz), T = new THREE.Vector3(f.tx, f.ty, f.tz);
+    const at = (lat, up, fwd = 0) => new THREE.Vector3(c[0], c[1], c[2]).addScaledVector(N, lat).addScaledVector(Bv, up).addScaledVector(T, fwd);
+    const rot = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(N, Bv, T.clone().negate()));
+    // posts and a crossbar
+    for (const sgn of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.9, 10), archM);
+      post.position.copy(at(sgn * (width / 2 + 0.3), 1.95));
+      post.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), Bv);
+      post.castShadow = true;
+      this.group.add(post);
+    }
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(width + 0.6, 0.7, 0.08), [archM, archM, archM, archM, new THREE.MeshBasicMaterial({ map: bannerTexture('RED LIGHT', '#e11d48') }), new THREE.MeshBasicMaterial({ map: bannerTexture('RED LIGHT', '#e11d48') })]);
+    banner.quaternion.copy(rot);
+    banner.position.copy(at(0, 3.75));
+    banner.castShadow = true;
+    this.group.add(banner);
+    // one lamp per door, hanging under the banner, facing the marbles
+    // not tone-mapped: lamps are pure red / amber / green, not pastel
+    const COL = { off: new THREE.Color(0x15181f), red: new THREE.Color(1, 0.02, 0.02), amber: new THREE.Color(1, 0.55, 0.0), green: new THREE.Color(0.05, 1, 0.12) };
+    const housingGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.16, 20);
+    const lampGeo = new THREE.SphereGeometry(0.22, 18, 12);
+    for (const d of doors) {
+      const lat = (d.f.px - c[0]) * f.nx + (d.f.py - c[1]) * f.ny + (d.f.pz - c[2]) * f.nz;
+      const pos = at(lat, 2.95, -0.05);
+      const housing = new THREE.Mesh(housingGeo, archM);
+      housing.position.copy(pos);
+      housing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), T);
+      this.group.add(housing);
+      const mat = new THREE.MeshBasicMaterial({ color: COL.off.clone(), toneMapped: false });
+      const lamp = new THREE.Mesh(lampGeo, mat);
+      lamp.position.copy(pos).addScaledVector(T, -0.08);
+      lamp.scale.set(1, 1, 0.55);
+      lamp.quaternion.copy(rot);
+      this.group.add(lamp);
+      let shown = '';
+      this.animated.push({
+        update: (t) => {
+          let want = d.light || 'off';
+          // amber blinks
+          if (want === 'amber' && Math.floor(t * 4) % 2) want = 'off';
+          if (want !== shown) {
+            shown = want;
+            mat.color.copy(COL[want]);
+          }
+        },
+      });
     }
   }
 
@@ -409,9 +468,9 @@ export class TrackView {
         if (q === self || q.type === 'gap') continue;
         hit.n = 0;
         q.collide(ball, fakeWorld);
-        if (hit.n) return true;
+        if (hit.n) return q;
       }
-      return false;
+      return null;
     };
     for (const p of this.track.route) {
       if (p.type !== 'channel' || p.spin) continue;
@@ -423,12 +482,18 @@ export class TrackView {
         const x = f.px - f.bx * 0.15, z = f.pz - f.bz * 0.15;
         let y0 = f.py - f.by * 0.15;
         let y1 = 0;
+        let onChannel = false;
         for (let y = y0 - 1.2; y > 0.3; y -= 0.5) {
-          if (blocked(x, y, z, p)) {
+          const q = blocked(x, y, z, p);
+          if (q) {
             y1 = y + 0.2;
+            onChannel = q.type === 'channel';
             break;
           }
         }
+        // a pole standing in another channel would stand where marbles roll
+        // (they'd pass through it): leave that stretch to its other poles
+        if (onChannel) continue;
         if (y0 - y1 > 0.6) poles.push([x, y0, z, y1]);
       }
       void P;
@@ -495,6 +560,7 @@ export class TrackView {
     banner.position.set(f.px + f.bx * (H - 0.75), f.py + f.by * (H - 0.75), f.pz + f.bz * (H - 0.75));
     banner.castShadow = true;
     this.group.add(banner);
+    for (const H of tr.holds || []) this.holdGantry(H, archM);
     // start banner over the gate
     if (tr.gate) {
       const g = tr.gate;

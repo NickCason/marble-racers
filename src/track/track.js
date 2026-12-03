@@ -58,6 +58,7 @@ export class Track {
     this.bowl = null;
     this.cams = []; // camera rigs for the TV director
     this.supports = []; // visual support posts
+    this.holds = []; // regroup pens: {gate, s0, sGate, maxWait, ...} (race.js runs them)
   }
 
   addRoute(p) {
