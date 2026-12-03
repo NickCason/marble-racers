@@ -12,6 +12,7 @@ import { generateTrack } from '../track/generator.js';
 import { TrackView, CUT } from '../render/trackView.js';
 import { updateCaustics, clearCaustics, withCaustics } from '../render/caustics.js';
 import { RescueDrones } from '../render/drone.js';
+import { Post } from '../render/post.js';
 import { GlassPass } from '../render/glassPass.js';
 import { MarbleView } from '../render/marbleView.js';
 import { Race } from '../race/race.js';
@@ -197,6 +198,7 @@ export class RaceStage {
   resize(w, h) {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.post) this.post.setSize(w, h);
   }
 
   _cart(r) {
@@ -675,11 +677,16 @@ export class RaceStage {
     }
     this.glass.setSize(this.app.width, this.app.height);
     this.glass.render(this.scene, this.camera);
-    r.render(this.scene, this.camera);
+    if (!this.post) {
+      this.post = new Post(r, this.scene, this.camera);
+      this.post.setSize(this.app.width, this.app.height);
+    }
+    this.post.render(this.app.frameMs);
   }
 
   dispose() {
     this.disposed = true;
+    if (this.post) this.post.dispose();
     CUT.uCutOn.value = 0;
     clearCaustics();
     this.drones.dispose();

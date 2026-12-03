@@ -29,6 +29,23 @@ export function withCutaway(mat) {
         if (holoDiscard(vCutWorld, holoKv)) discard;`,
       )
       .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        // moulded plastic isn't perfectly even: its gloss drifts a little
+        float plq = fract(sin(dot(floor(vCutWorld * 2.3), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        roughnessFactor = clamp(roughnessFactor * (0.86 + 0.28 * plq) + 0.02 * sin(vCutWorld.x * 7.1 + vCutWorld.z * 5.3), 0.02, 1.0);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        // and a fine orange-peel texture catches the light
+        {
+          vec3 pq = vCutWorld * 38.0;
+          vec3 pn = vec3(sin(pq.x + sin(pq.y * 1.3)), sin(pq.y * 1.1 + sin(pq.z * 0.9)), sin(pq.z * 1.2 + sin(pq.x * 1.1)));
+          normal = normalize(normal + (viewMatrix * vec4(pn * 0.012, 0.0)).xyz);
+        }`,
+      )
+      .replace(
         '#include <dithering_fragment>',
         `#include <dithering_fragment>
         if (holoKv > 0.02) gl_FragColor.rgb = holoColor(gl_FragColor.rgb, vCutWorld, inverseTransformDirection(normal, viewMatrix), normalize(cameraPosition - vCutWorld), holoKv);`,

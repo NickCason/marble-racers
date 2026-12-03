@@ -15,6 +15,7 @@ import { ballProps } from '../marbles/physics.js';
 import { PALETTE } from '../render/trackView.js';
 import { GlassPass } from '../render/glassPass.js';
 import { withCaustics, updateCaustics } from '../render/caustics.js';
+import { Post } from '../render/post.js';
 
 function feltTexture() {
   const c = document.createElement('canvas');
@@ -495,7 +496,13 @@ export class Studio {
   render(r) {
     this.glass.setSize(this.app.width, this.app.height);
     this.glass.render(this.scene, this.camera);
-    r.render(this.scene, this.camera);
+    if (!this.post) this.post = new Post(r, this.scene, this.camera);
+    if (this.postW !== this.app.width || this.postH !== this.app.height) {
+      this.postW = this.app.width;
+      this.postH = this.app.height;
+      this.post.setSize(this.postW, this.postH);
+    }
+    this.post.render(this.app.frameMs);
   }
 
   // the studio is reused between menus: leaving it only empties it
