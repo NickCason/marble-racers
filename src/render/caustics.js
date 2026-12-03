@@ -104,20 +104,47 @@ vec3 lensHue(float h) {
   return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
 }
 
-// what the inside of marble i does to the light passing through the
-// marble-space point m (|m| <= 1, in the middle of the marble): a colour
-// filter (above 1 only for glints)
-vec3 lensInside(int i, vec3 m) {
+// figures (treasure marbles), flat in the marble's xy plane
+float lensStar(vec2 p) {
+  float a = atan(p.x, p.y);
+  float k = 6.2832 / 5.0;
+  float m = abs(mod(a + k * 0.5, k) - k * 0.5);
+  return length(p) - (0.2 + 0.27 * pow(max(0.0, 1.0 - m / (k * 0.5)), 1.6));
+}
+float lensHeart(vec2 p) {
+  vec2 q = vec2(abs(p.x) * 1.0, p.y * 1.1 + 0.05);
+  float y = q.y - sqrt(q.x) * 0.55;
+  return sqrt(q.x * q.x + y * y) - 0.42;
+}
+float lensFlower(vec2 p) {
+  float a = atan(p.y, p.x);
+  return length(p) - (0.25 + 0.17 * abs(cos(a * 2.5)));
+}
+float lensMoon(vec2 p) {
+  return max(length(p) - 0.42, -(length(p - vec2(0.18, 0.12)) - 0.36));
+}
+
+// What the inside of marble i does to light crossing it at the
+// marble-space point m (|m| <= 1), Lm the light's direction in marble
+// space: a colour (above 1 for glints). Clear glass passes white; the
+// insides colour it - so a marble's shadow carries its insides, like
+// stained glass.
+vec3 lensInside(int i, vec3 m, vec3 Lm) {
   vec4 A = uLensA[i], B = uLensB[i], C = uLensC[i], D = uLensD[i];
   int kind = int(A.w + 0.5);
   float sc = C.w, tw = D.w;
   float r = length(m);
   float rxz = length(m.xz);
   float ang = atan(m.z, m.x);
-  if (kind == ${INTERIORS.bubbles}) { // bubbles knock light aside: dark specks
-    vec3 g = m * 5.5 + 3.0;
-    float h = lensHash(floor(g));
-    return vec3(1.0 - 0.8 * step(0.68, h) * smoothstep(0.34, 0.14, length(fract(g) - 0.5)));
+  vec3 W = vec3(1.0);
+  if (kind == ${INTERIORS.bubbles}) { // bubbles: little lenses, dark with a bright rim
+    vec3 g = m * 4.2 + 3.0;
+    vec3 cell = floor(g);
+    float h = lensHash(cell);
+    float dd = length(fract(g) - 0.5);
+    float rr = 0.17 + 0.13 * lensHash(cell + 2.3);
+    float on = step(0.5, h);
+    return W * (1.0 - 0.85 * on * smoothstep(rr, rr - 0.05, dd)) + vec3(1.5) * on * smoothstep(0.06, 0.0, abs(dd - rr));
   }
   if (kind == ${INTERIORS.petals}) { // cat's eye: a coloured blade for each vane
     float n = max(2.0, floor(sc + 0.5));
@@ -125,82 +152,89 @@ vec3 lensInside(int i, vec3 m) {
     float sector = 3.14159 / n;
     float s = mod(a + sector * 0.5, sector) - sector * 0.5;
     float k = floor((a + sector * 0.5) / sector);
-    float blade = smoothstep(0.55, 0.15, abs(s) / sector * 2.0) * smoothstep(1.0, 0.7, r);
-    return mix(vec3(1.0), mod(k, 2.0) < 1.0 ? A.rgb : B.rgb, blade * 0.9);
+    float blade = smoothstep(0.62, 0.22, abs(s) / sector * 2.0) * smoothstep(1.0, 0.78, r) * smoothstep(0.0, 0.1, r);
+    return mix(W, (mod(k, 2.0) < 1.0 ? A.rgb : B.rgb) * 1.3, blade);
   }
-  if (kind == ${INTERIORS.ribbons}) { // swirl: twisted coloured bands
+  if (kind == ${INTERIORS.ribbons}) { // swirl: twisted bands of colour round a core
     float a = ang - tw * m.y;
     float bands = max(2.0, floor(sc + 0.5));
     float s = sin(a * bands);
     float which = sin(a * bands * 0.5 + 1.3);
     vec3 c = which > 0.3 ? A.rgb : which > -0.3 ? B.rgb : C.rgb;
-    float rib = smoothstep(0.2, 0.8, s) * smoothstep(0.15, 0.4, rxz);
-    float core = smoothstep(0.16, 0.06, rxz);
-    return mix(mix(vec3(1.0), c, rib * 0.85), D.rgb, core * 0.8);
+    float rib = smoothstep(0.05, 0.55, s) * smoothstep(0.1, 0.3, rxz);
+    return mix(mix(W, c * 1.3, rib), D.rgb * 1.2, smoothstep(0.2, 0.08, rxz));
   }
-  if (kind == ${INTERIORS.ink}) { // ink: a rainbow (or the palette) swirled through
-    float hue = fract(ang / 6.2832 * 2.0 + r * 1.1 + m.y * 0.6);
+  if (kind == ${INTERIORS.ink}) { // ink fills it: a swirl of rainbow (or the palette)
+    float hue = fract(ang / 6.2832 * 2.0 + r * 1.3 + m.y * 0.7 + sin(m.x * 3.0) * 0.1);
     vec3 c = lensHue(hue);
     if (tw > 0.5) {
       float h4 = hue * 4.0;
       c = h4 < 1.0 ? mix(A.rgb, B.rgb, h4) : h4 < 2.0 ? mix(B.rgb, C.rgb, h4 - 1.0) : h4 < 3.0 ? mix(C.rgb, D.rgb, h4 - 2.0) : mix(D.rgb, A.rgb, h4 - 3.0);
     }
-    return mix(vec3(1.0), c, 0.85);
+    return c * 1.4;
   }
-  if (kind == ${INTERIORS.galaxy}) { // galaxy: spiral arms, a pale heart
+  if (kind == ${INTERIORS.galaxy}) { // galaxy: spiral arms, a pale heart, stars
     float arm = cos(2.0 * (ang - log(rxz + 0.05) * 2.6));
-    vec3 c = mix(A.rgb, B.rgb, arm * 0.5 + 0.5);
-    return mix(c, vec3(1.0, 0.95, 0.85), smoothstep(0.3, 0.0, r));
+    vec3 c = mix(A.rgb, B.rgb, arm * 0.5 + 0.5) * (0.4 + 0.8 * smoothstep(0.1, 0.9, arm));
+    vec3 g = m * 11.0 + 5.0;
+    float st = step(0.85, lensHash(floor(g))) * smoothstep(0.22, 0.05, length(fract(g) - 0.5));
+    return c * 1.3 + vec3(3.0) * st + vec3(1.0, 0.92, 0.8) * smoothstep(0.25, 0.0, r) * 1.4;
   }
-  if (kind == ${INTERIORS.lava}) { // lava: hot colours
-    return mix(B.rgb, A.rgb, smoothstep(0.0, 0.6, r));
+  if (kind == ${INTERIORS.lava}) { // lava: glowing orange with dark cracks
+    vec2 q2 = m.xz * 3.2 + m.y;
+    float cr = abs(sin(q2.x * 2.1 + sin(q2.y * 1.7) * 1.4) * sin(q2.y * 2.3 + sin(q2.x * 1.3)));
+    return mix(B.rgb, A.rgb, smoothstep(0.0, 0.7, r)) * (0.5 + 1.6 * smoothstep(0.14, 0.0, cr));
   }
   if (kind == ${INTERIORS.opal}) { // opal: a pastel shimmer
-    float hue = fract(r * 1.8 + m.y * 0.5 + sin(ang * 3.0) * 0.08);
-    return mix(A.rgb, mix(vec3(1.0), lensHue(hue), 0.55), 0.8);
+    float hue = fract(r * 2.2 + m.y * 0.6 + sin(ang * 3.0) * 0.1);
+    return mix(W, lensHue(hue), 0.5) * 1.15;
   }
-  if (kind == ${INTERIORS.core}) { // a coloured core in the middle
-    float core = smoothstep(0.5 * sc, 0.5 * sc - 0.12, r);
-    return mix(vec3(1.0), mix(A.rgb, B.rgb, smoothstep(-0.5, 0.5, m.y)), core * 0.9);
+  if (kind == ${INTERIORS.core}) { // a coloured ball in the middle
+    float rr = 0.5 * sc;
+    return mix(W, mix(A.rgb, B.rgb, smoothstep(-0.5, 0.5, m.y)) * 1.35, smoothstep(rr, rr - 0.1, r));
   }
-  if (kind == ${INTERIORS.figure}) { // treasure: the figure's colour in the middle
-    return mix(vec3(1.0), A.rgb, smoothstep(0.45, 0.3, r) * 0.85);
+  if (kind == ${INTERIORS.figure}) { // treasure: the figure's shape, cast along the light
+    if (abs(Lm.z) < 0.18) return W; // edge-on to the sun: no shape to cast
+    vec3 hit = m - Lm * (m.z / Lm.z);
+    vec2 q = hit.xy / max(0.3, sc);
+    int k = int(tw + 0.5);
+    float dd = k == 1 ? lensStar(q) : k == 2 ? lensFlower(q) : k == 3 ? lensMoon(q) : lensHeart(q - vec2(0.0, 0.05));
+    return mix(W, A.rgb * 1.4, smoothstep(0.03, -0.03, dd));
   }
-  if (kind == ${INTERIORS.glitter}) { // glitter: glints that move as the marble turns
-    vec3 g = m * 9.0 + 7.0;
+  if (kind == ${INTERIORS.glitter}) { // glitter: glints everywhere, moving as it turns
+    vec3 g = m * 8.0 + 7.0;
     vec3 cell = floor(g);
-    float h = lensHash(cell);
-    float d = length(fract(g) - 0.5);
-    float glint = step(0.6, h) * smoothstep(0.3, 0.05, d);
-    return vec3(0.75) + glint * 3.0 * mix(A.rgb, B.rgb, lensHash(cell + 1.7));
+    float glint = step(0.55, lensHash(cell)) * smoothstep(0.26, 0.04, length(fract(g) - 0.5));
+    return vec3(0.8) + glint * 4.0 * mix(A.rgb, B.rgb, lensHash(cell + 1.7));
   }
-  if (kind == ${INTERIORS.aurora}) { // aurora: coloured sheets
-    float s = sin(m.x * 3.0 + m.z * 1.7);
-    return mix(A.rgb, B.rgb, m.y * 0.5 + 0.5) * (0.6 + 0.4 * smoothstep(0.3, 0.9, s));
+  if (kind == ${INTERIORS.aurora}) { // aurora: coloured curtains
+    float s = sin(m.x * 3.0 + m.z * 1.7 + sin(m.y * 2.0));
+    return mix(A.rgb, B.rgb, m.y * 0.5 + 0.5) * (0.35 + 1.3 * smoothstep(0.3, 0.95, s));
   }
-  if (kind == ${INTERIORS.snow}) { // snow globe: speckles, and the little tree
-    vec3 g = m * 8.0 + 5.0;
-    float flake = step(0.7, lensHash(floor(g))) * smoothstep(0.35, 0.15, length(fract(g) - 0.5));
+  if (kind == ${INTERIORS.snow}) { // snow globe: falling flakes, the little tree
+    vec3 g = m * 7.0 + 5.0;
+    float flake = step(0.62, lensHash(floor(g))) * smoothstep(0.3, 0.1, length(fract(g) - 0.5));
     float ty = m.y + 0.47;
     float tree = step(rxz, 0.3 * (1.0 - ty)) * step(0.08, ty) * step(ty, 0.68);
-    vec3 c = mix(vec3(1.0), vec3(0.2, 0.75, 0.35), tree * 0.8);
-    return c * (1.0 - flake * 0.55);
+    return mix(W, vec3(0.12, 0.7, 0.28), tree * 0.9) * (1.0 - flake * 0.75);
   }
-  if (kind == ${INTERIORS.helix}) { // double helix: two coloured strands
+  if (kind == ${INTERIORS.helix}) { // double helix: two coloured strands, rungs between
     float a = m.y * (4.0 + sc);
     vec2 c1 = vec2(cos(a), sin(a)) * 0.35;
     float d1 = length(m.xz - c1), d2 = length(m.xz + c1);
-    float strand = smoothstep(0.2, 0.06, min(d1, d2));
-    return mix(vec3(1.0), d1 < d2 ? A.rgb : B.rgb, strand * 0.85);
+    float strand = smoothstep(0.2, 0.07, min(d1, d2));
+    float rung = smoothstep(0.05, 0.0, abs(fract(m.y * 3.0) - 0.5) - 0.42) * step(rxz, 0.35);
+    return mix(mix(W, C.rgb * 1.2, rung * 0.7), (d1 < d2 ? A.rgb : B.rgb) * 1.3, strand);
   }
-  if (kind == ${INTERIORS.smoke}) { // smoke: soft mottled colour
+  if (kind == ${INTERIORS.smoke}) { // smoke: soft wisps of colour
     float n = sin(m.x * 4.1 + sin(m.y * 3.3)) * sin(m.z * 3.7 + m.y * 2.0);
-    return mix(vec3(1.0), mix(A.rgb, B.rgb, n * 0.5 + 0.5), 0.55);
+    return mix(W, mix(A.rgb, B.rgb, n * 0.5 + 0.5) * 1.2, 0.7);
   }
-  if (kind == ${INTERIORS.shells}) { // rainbow shells: rainbow rings
-    return mix(vec3(1.0), lensHue(fract(r * 1.5 + 0.1)), 0.75);
+  if (kind == ${INTERIORS.shells}) { // rainbow shells: rings of colour
+    float ring = 1.0 - smoothstep(0.05, 0.16, abs(fract(r * (2.0 + sc)) - 0.5));
+    return mix(W, lensHue(fract(r * 1.5 + 0.1)) * 1.35, 0.35 + 0.6 * ring);
   }
-  return vec3(1.0);
+  return W;
 }
 
 // light the marbles throw on the surface at P (world) facing N
@@ -223,26 +257,25 @@ vec3 lensLight(vec3 P, vec3 N) {
       float z = s / R;
       vec2 uv = vec2(rho / ${f(LUT.rho)} * ${f(LUT.w - 1)} + 0.5, (clamp(z, ${f(LUT.z0)}, ${f(LUT.z1)}) - ${f(LUT.z0)}) / ${f(LUT.z1 - LUT.z0)} * ${f(LUT.h - 1)} + 0.5) / vec2(${f(LUT.w)}, ${f(LUT.h)});
       vec3 lut = texture(uLensLUT, uv).rgb;
-      // focused light is many times the sun; squeeze the brightest part so
-      // the spot keeps its colour instead of burning to white (the faint
-      // halo stays as it is)
+      // 1. the focus: focused light is many times the sun; squeeze the
+      // brightest part so the spot keeps its colour
       vec3 I = lut * lut * ${f(LUT.cap)};
       I = 6.0 * I / (I + 6.0);
       // frosted glass has no focus: the light comes through as a soft glow
       float fr = uLensB[i].w;
       if (fr > 0.0) I = mix(I, vec3(0.55 * smoothstep(1.05, 0.1, rho) / (1.0 + 0.25 * max(z - 1.0, 0.0))), fr);
-      // the insides colour the light; the image flips past the focus
-      vec3 filt = vec3(1.0);
-      if (uLensA[i].w > 0.5) {
-        float w = max(abs(1.0 - z / 1.5), 0.2);
-        vec3 mb = o / (R * w) * (z > 1.5 ? -1.0 : 1.0);
-        float ml = length(mb);
-        if (ml > 1.0) mb /= ml;
-        filt = lensInside(i, lensRot(uLensQ[i], mb));
-      }
+      // 2. the shadow carries the insides, like stained glass
+      float wp = 0.9 + 0.16 * max(z - 1.0, 0.0);
+      float pr = rho / wp;
+      float disc = smoothstep(1.0, 0.7, pr);
+      vec4 q = uLensQ[i];
+      vec3 filt = pr < 1.05 ? lensInside(i, lensRot(q, o / (R * wp)), lensRot(q, -L)) : vec3(1.0);
+      // clear glass: mostly the focus; insides: mostly their picture
+      bool inner = uLensA[i].w > 0.5;
+      vec3 light = filt * (I * (inner ? 0.4 : 1.0) + disc * (inner ? 1.15 : 0.2));
       // the beam fades out where the surface under the marble should be
       float end = smoothstep(tz.w, tz.w - 0.35, z);
-      sum += tz.rgb * filt * I * end;
+      sum += tz.rgb * light * end;
     }
     sum *= uLensSunCol * nl;
   }
