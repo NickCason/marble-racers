@@ -210,19 +210,19 @@ export class RaceStage {
     } else if (e.type === 'hold') {
       // the regroup pen's light
       if (e.phase === 'red') {
-        this.hud.callout('Red light! <b>Everybody wait</b>');
+        this.hud.callout('Red light!', true);
         g.sound.beep(false);
         g.announcer.say('Red light! Everybody wait for the others!', 2);
         this.director.pen = e.hold;
         this.penUntil = Infinity;
       } else if (e.phase === 'amber') {
-        this.hud.callout('Get ready…');
+        this.hud.callout('Get ready…', true);
         g.sound.beep(false);
       } else if (e.phase === 'green') {
-        this.hud.callout('<b>Green!</b> Which door is first?');
+        this.hud.callout('<b>GREEN!</b>', true);
         g.sound.beep(true);
         g.sound.cheer(0.7, 2);
-        g.announcer.say('Green light! Go, go, go!', 2);
+        g.announcer.say('Green light! Which door is first? Go, go, go!', 2);
         this.penUntil = this.race.t + 2.8;
       } else if (e.phase === 'door') {
         g.sound.beep(true);

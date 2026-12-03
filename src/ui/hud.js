@@ -152,9 +152,11 @@ export class Hud {
     for (const [rr, row] of this.rows) row.el.classList.toggle('focus', rr === r);
   }
 
-  callout(html) {
+  // low: sit just above the lower third (when the shot's action is up top)
+  callout(html, low = false) {
     const el = this.calloutEl;
     el.firstChild.innerHTML = html;
+    el.classList.toggle('low', low);
     el.classList.remove('show');
     void el.offsetWidth;
     el.classList.add('show');

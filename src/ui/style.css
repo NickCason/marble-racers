@@ -420,6 +420,8 @@ input[type='range'] { width: 100%; height: 44px; accent-color: var(--gate); touc
 .callout .in { display: inline-block; padding: 10px 28px 6px; background: var(--pink); color: #fff; font-family: var(--display); font-size: clamp(2rem, 6vmin, 3.6rem); line-height: 1; box-shadow: 0 6px 0 var(--pink-lip), 0 16px 30px rgba(20, 26, 60, 0.45); }
 .callout .in b { font-weight: 400; color: var(--gate); }
 .callout.show { animation: callout 2.2s cubic-bezier(.2,1.4,.4,1) both; }
+.callout.low { top: 70%; }
+.callout.low .in { font-size: clamp(1.6rem, 4.8vmin, 2.8rem); }
 @keyframes callout {
   0% { opacity: 0; transform: translate(-60%, -50%) skewX(-12deg) scale(0.7); }
   12% { opacity: 1; transform: translate(-50%, -50%) skewX(-12deg) scale(1.06); }
