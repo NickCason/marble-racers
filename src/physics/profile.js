@@ -1,0 +1,218 @@
+// Track cross-sections ("profiles").
+//
+// A profile is a 2D shape in the track's own frame: x runs to the marble's
+// right, y runs up from the floor at the centreline. It is a short list of
+// primitives (line segments and circular arcs), each one the MID-SURFACE of a
+// wall `t` thick, so the solid is every point within t/2 of a primitive.
+//
+// The physics asks one question of a profile: which primitives does a disc of
+// radius r centred at (px, py) touch, and with what normal and depth? The
+// renderer asks for the outline, sampled, to sweep into a mesh. Both come from
+// the same primitives, so what you see is what the marble hits.
+
+export const SEG = 0;
+export const ARC = 1;
+
+// One primitive. Arcs run counter-clockwise from a0 to a1 (a1 > a0).
+function seg(ax, ay, bx, by) {
+  return { type: SEG, ax, ay, bx, by, cx: 0, cy: 0, r: 0, a0: 0, a1: 0 };
+}
+function arc(cx, cy, r, a0, a1) {
+  return { type: ARC, ax: 0, ay: 0, bx: 0, by: 0, cx, cy, r, a0, a1 };
+}
+
+const TAU = Math.PI * 2;
+
+// Profile kinds and their parameters (all in world units; a standard marble
+// has radius 0.5):
+//   u      flat floor, rounded corners, straight walls   {w, h, rf}
+//   half   round-bottomed channel (half pipe + walls)    {w, h}
+//   tube   closed round pipe                             {w}
+//   rails  two rails the marble rides between + guards   {w, h, g, rr}
+//   flat   wide tray with low lips                       {w, h}
+//   v      V groove                                       {w, h}
+// `t` is the wall thickness for every kind.
+export function makeProfile(kind, p) {
+  const t = p.t ?? 0.14;
+  const prims = [];
+  const w = p.w;
+  const h = p.h ?? 1.0;
+  switch (kind) {
+    case 'u': {
+      const rf = Math.min(p.rf ?? 0.45, w * 0.3, h * 0.9);
+      const x = w / 2;
+      prims.push(seg(-x, h, -x, rf)); // left wall (top to bottom)
+      prims.push(arc(-x + rf, rf, rf, Math.PI, Math.PI * 1.5)); // left corner
+      prims.push(seg(-x + rf, 0, x - rf, 0)); // floor
+      prims.push(arc(x - rf, rf, rf, Math.PI * 1.5, TAU)); // right corner
+      prims.push(seg(x, rf, x, h)); // right wall
+      break;
+    }
+    case 'half': {
+      const R = w / 2;
+      prims.push(seg(-R, h, -R, R)); // left wall
+      prims.push(arc(0, R, R, Math.PI, TAU)); // round bottom
+      prims.push(seg(R, R, R, h)); // right wall
+      break;
+    }
+    case 'tube': {
+      const R = w / 2;
+      prims.push(arc(0, R, R, -Math.PI, Math.PI)); // closed pipe, floor at y=0
+      break;
+    }
+    case 'rails': {
+      // Two running rails the marble rests between, plus guard rails up the
+      // sides that keep it on in curves. g = half the gap between rail centres.
+      const g = p.g ?? 0.36;
+      const rr = p.rr ?? 0.07;
+      const gw = w / 2;
+      prims.push(arc(-g, 0, rr, -Math.PI, Math.PI));
+      prims.push(arc(g, 0, rr, -Math.PI, Math.PI));
+      prims.push(arc(-gw, h * 0.55, rr, -Math.PI, Math.PI));
+      prims.push(arc(gw, h * 0.55, rr, -Math.PI, Math.PI));
+      prims.push(arc(-gw * 0.92, h, rr, -Math.PI, Math.PI));
+      prims.push(arc(gw * 0.92, h, rr, -Math.PI, Math.PI));
+      break;
+    }
+    case 'flat': {
+      const x = w / 2;
+      const rf = Math.min(0.3, h * 0.8);
+      prims.push(seg(-x, h, -x, rf));
+      prims.push(arc(-x + rf, rf, rf, Math.PI, Math.PI * 1.5));
+      prims.push(seg(-x + rf, 0, x - rf, 0));
+      prims.push(arc(x - rf, rf, rf, Math.PI * 1.5, TAU));
+      prims.push(seg(x, rf, x, h));
+      break;
+    }
+    case 'v': {
+      const x = w / 2;
+      const d = p.d ?? 0.6;
+      prims.push(seg(-x, h, -x, d));
+      prims.push(seg(-x, d, 0, 0));
+      prims.push(seg(0, 0, x, d));
+      prims.push(seg(x, d, x, h));
+      break;
+    }
+    default:
+      throw new Error('unknown profile ' + kind);
+  }
+  // The floor sits at y = 0 on the mid-surface; lift everything by t/2 so the
+  // SURFACE the marble rolls on is at y = 0 (the centreline).
+  for (const q of prims) {
+    q.ay += t / 2; q.by += t / 2; q.cy += t / 2;
+  }
+  return { kind, t, w, h, prims, closed: kind === 'tube', params: { ...p, t } };
+}
+
+// Lerp two profiles of the same kind (used for flared catchers and
+// open-to-tube transitions).
+export function lerpProfile(a, b, f) {
+  if (a.kind !== b.kind) return f < 0.5 ? a : b;
+  const p = {};
+  for (const k of Object.keys(a.params)) {
+    const va = a.params[k];
+    const vb = b.params[k] ?? va;
+    p[k] = typeof va === 'number' ? va + (vb - va) * f : va;
+  }
+  return makeProfile(a.kind, p);
+}
+
+// Contacts of a disc (radius r, centre px,py) with the profile. Writes
+// (nx, ny, depth) triples into `out` (a Float64Array) for each primitive it
+// overlaps; normals point from the wall toward the disc centre. Returns the
+// number of contacts (at most out.length / 3).
+export function profileContacts(prof, px, py, r, out) {
+  const max = (out.length / 3) | 0;
+  const reach = r + prof.t / 2;
+  let n = 0;
+  const prims = prof.prims;
+  for (let i = 0; i < prims.length; i++) {
+    const q = prims[i];
+    let qx, qy; // closest point on the primitive
+    if (q.type === SEG) {
+      const ex = q.bx - q.ax;
+      const ey = q.by - q.ay;
+      const ll = ex * ex + ey * ey;
+      let u = ll > 0 ? ((px - q.ax) * ex + (py - q.ay) * ey) / ll : 0;
+      if (u < 0) u = 0;
+      else if (u > 1) u = 1;
+      qx = q.ax + ex * u;
+      qy = q.ay + ey * u;
+    } else {
+      const dx = px - q.cx;
+      const dy = py - q.cy;
+      let a = Math.atan2(dy, dx);
+      // bring a into [a0, a0 + 2pi)
+      while (a < q.a0) a += TAU;
+      while (a >= q.a0 + TAU) a -= TAU;
+      if (a <= q.a1) {
+        const d = Math.hypot(dx, dy) || 1e-9;
+        qx = q.cx + (dx / d) * q.r;
+        qy = q.cy + (dy / d) * q.r;
+      } else {
+        // nearer end of the arc
+        const e0x = q.cx + Math.cos(q.a0) * q.r;
+        const e0y = q.cy + Math.sin(q.a0) * q.r;
+        const e1x = q.cx + Math.cos(q.a1) * q.r;
+        const e1y = q.cy + Math.sin(q.a1) * q.r;
+        const d0 = (px - e0x) ** 2 + (py - e0y) ** 2;
+        const d1 = (px - e1x) ** 2 + (py - e1y) ** 2;
+        if (d0 < d1) { qx = e0x; qy = e0y; } else { qx = e1x; qy = e1y; }
+      }
+    }
+    const dx = px - qx;
+    const dy = py - qy;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= reach * reach) continue;
+    const d = Math.sqrt(d2);
+    let nx, ny;
+    if (d > 1e-9) {
+      nx = dx / d;
+      ny = dy / d;
+    } else {
+      nx = 0;
+      ny = 1;
+    }
+    if (n < max) {
+      out[n * 3] = nx;
+      out[n * 3 + 1] = ny;
+      out[n * 3 + 2] = reach - d;
+      n++;
+    }
+  }
+  return n;
+}
+
+// The outline of each primitive's mid-surface as 2D points, for rendering.
+// Returns [{pts:[[x,y]...], nrm:[[nx,ny]...], closed}] - normals point to the
+// primitive's left (for segments) or outward (arcs); the mesher offsets both
+// ways by t/2.
+export function profileOutline(prof, arcSteps = 10) {
+  const out = [];
+  for (const q of prof.prims) {
+    if (q.type === SEG) {
+      const ex = q.bx - q.ax;
+      const ey = q.by - q.ay;
+      const l = Math.hypot(ex, ey) || 1;
+      const nx = -ey / l;
+      const ny = ex / l;
+      out.push({ pts: [[q.ax, q.ay], [q.bx, q.by]], nrm: [[nx, ny], [nx, ny]], closed: false, arc: false, prim: q });
+    } else {
+      const full = q.a1 - q.a0 >= TAU - 1e-6;
+      const span = q.a1 - q.a0;
+      const steps = Math.max(3, Math.ceil(arcSteps * (span / Math.PI) * Math.max(1, Math.sqrt(q.r * 2))));
+      const pts = [];
+      const nrm = [];
+      const N = full ? steps : steps + 1;
+      for (let i = 0; i < N; i++) {
+        const a = q.a0 + (span * i) / steps;
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        pts.push([q.cx + c * q.r, q.cy + s * q.r]);
+        nrm.push([c, s]);
+      }
+      out.push({ pts, nrm, closed: full, arc: true, prim: q });
+    }
+  }
+  return out;
+}
