@@ -308,6 +308,45 @@ export class RaceStage {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     if (this.post) this.post.setSize(w, h);
+    this._hudT = 0;
+  }
+
+  // The camera aims at the middle of the part of the screen the broadcast
+  // graphics leave clear - below the bug and the camera buttons, above the
+  // lower third and the strip, right of the standings when they're tall -
+  // rather than at the middle of the whole screen, where they'd cover what
+  // it's showing. Measured a couple of times a second; eased.
+  _hudFrame(dt) {
+    const W = innerWidth, H = innerHeight;
+    this._hudT = (this._hudT ?? 0) - dt;
+    if (this._hudT <= 0 && this.hud && this.hud.root && this.hud.root.isConnected) {
+      this._hudT = 0.5;
+      const R = (el) => (el && el.isConnected && el.offsetParent !== null ? el.getBoundingClientRect() : null);
+      let y0 = 0, y1 = H, x0 = 0;
+      for (const el of [this.hud.bug, this.hud.cams, this.hud.pauseBtn]) {
+        const r = R(el);
+        if (r && r.height > 0 && r.bottom < H * 0.3) y0 = Math.max(y0, r.bottom);
+      }
+      for (const el of [this.hud.lower, this.hud.strip]) {
+        const r = R(el);
+        if (r && r.height > 0 && r.top > H * 0.5) y1 = Math.min(y1, r.top);
+      }
+      const tw = R(this.hud.tower);
+      if (tw && tw.height > 0.35 * (y1 - y0)) x0 = tw.right;
+      // (never more than a fifth of the screen off centre)
+      this._hudWant = [Math.max(-W * 0.2, Math.min(W * 0.2, (x0 + W) / 2 - W / 2)), Math.max(-H * 0.2, Math.min(H * 0.2, (y0 + y1) / 2 - H / 2))];
+    }
+    const want = this.phase === 'race' || this.phase === 'done' ? this._hudWant || [0, 0] : [0, 0];
+    const cur = this._hudCur || (this._hudCur = [0, 0]);
+    const k = 1 - Math.exp(-dt * 2);
+    cur[0] += (want[0] - cur[0]) * k;
+    cur[1] += (want[1] - cur[1]) * k;
+    const cam = this.camera;
+    if (Math.abs(cur[0]) < 0.5 && Math.abs(cur[1]) < 0.5) {
+      if (cam.view && cam.view.enabled) cam.clearViewOffset();
+    } else if (!cam.view || !cam.view.enabled || Math.abs(cam.view.offsetX + cur[0]) > 0.25 || Math.abs(cam.view.offsetY + cur[1]) > 0.25 || cam.view.fullWidth !== W || cam.view.fullHeight !== H) {
+      cam.setViewOffset(W, H, -cur[0], -cur[1], W, H);
+    }
   }
 
   _cart(r) {
@@ -584,6 +623,7 @@ export class RaceStage {
     if (this.phase === 'build') this.env.follow(this.build ? this.build.center : tgt, this.build ? this.build.R + 6 : 46);
     else this.env.follow(this.phase === 'intro' ? this.director.look : tgt, this.director.mode === 'free' || this.phase === 'intro' ? 46 : 24);
     this.hud.update(dt);
+    this._hudFrame(dt);
     this._rollSound();
   }
 

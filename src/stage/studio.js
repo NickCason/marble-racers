@@ -145,24 +145,27 @@ export class Studio {
     this.selected = selected;
     this.lineGap = gap;
     this.lineN = n;
+    // framed in the part of the screen the interface leaves free (setCover)
     this._frame = () => {
-      const fov = (this.camera.fov * Math.PI) / 180;
+      const tanH = Math.tan((this.camera.fov * Math.PI) / 360);
       const aspect = this.aspect || 1.6;
-      const hfov = 2 * Math.atan(Math.tan(fov / 2) * aspect);
-      if (aspect < 1.05) {
-        // portrait: a carousel - the picked marble big in the middle, its
+      const bot = this.cover || 0, top = this.coverTop || 0, side = this.coverSide || 0;
+      const fh = Math.max(0.2, 1 - bot - top), fw = Math.max(0.2, 1 - side);
+      const tanW = tanH * aspect * fw; // half the free width, per unit of distance
+      let d, x = 0, carousel = aspect * fw < 1.05;
+      if (carousel) {
+        // narrow: a carousel - the picked marble big in the middle, its
         // neighbours peeking in from the sides
-        const width = gap * 2.3;
-        const d = Math.max(4.2, width / 2 / Math.tan(hfov / 2));
-        const x = (this.selected - (n - 1) / 2) * gap;
-        this.camWantPos.set(x, 1.4 + d * 0.28, d);
-        this.camWantLook.set(x, 0.55 + d * 0.06, 0);
-        return;
-      }
-      const width = n * gap + 0.6;
-      const d = Math.max(5.2, width / 2 / Math.tan(hfov / 2) + 1.2);
-      this.camWantPos.set(0, 1.5 + d * 0.17, d);
-      this.camWantLook.set(0, 0.75 + d * 0.02, 0);
+        d = Math.max(4.2, (gap * 2.3) / 2 / tanW);
+        x = (this.selected - (n - 1) / 2) * gap;
+      } else d = Math.max(5.2, (n * gap + 0.6) / 2 / tanW + 1.2);
+      // and the marbles' height must fit the free height
+      d = Math.max(d, 0.9 / (tanH * fh));
+      const hh = d * tanH;
+      const lx = x + side * hh * aspect;
+      const ly = (carousel ? 0.55 + d * 0.06 : 0.75 + d * 0.02) - (bot - top) * hh * 0.95;
+      this.camWantPos.set(lx, (carousel ? 1.4 + d * 0.28 : 1.5 + d * 0.17) - (bot - top) * hh * 0.95, d);
+      this.camWantLook.set(lx, ly, 0);
     };
     this._frame();
   }
@@ -191,32 +194,31 @@ export class Studio {
     this._frame();
   }
 
-  // frame the single marble in the part of the screen the UI leaves free:
-  // `cover` = fraction of the screen height covered from the bottom
-  // f: fraction of the screen's height the UI covers from the bottom;
-  // side: fraction of its width covered from the right (a side panel on a
-  // phone held sideways)
-  setCover(f, side = 0) {
-    this.cover = Math.max(0, Math.min(0.7, f));
+  // Frame the single marble in the part of the screen the interface leaves
+  // free. f: share of the screen's height covered from the bottom; side:
+  // share of its width covered from the right (a side panel); top: share
+  // of its height covered from the top (the header).
+  setCover(f, side = 0, top = 0) {
+    this.cover = Math.max(0, Math.min(0.75, f));
     this.coverSide = Math.max(0, Math.min(0.7, side));
-    if (this.mode === 'single') this._frame();
+    this.coverTop = Math.max(0, Math.min(0.3, top));
+    if ((this.mode === 'single' || this.mode === 'lineup') && this._frame) this._frame();
   }
 
   _frameSingle() {
     const v = this.views[0];
     const my = v ? v.baseY : 1.42;
     const tanH = Math.tan(((this.camera.fov * Math.PI) / 180) / 2);
-    const free = 1 - this.cover;
-    // the marble (r 0.75) fills ~62% of the free height, or of the width when narrow
-    // visible height is 2*hh; the marble (1.5 across) fills 62% of the free part
-    let hh = 1.5 / (2 * 0.62 * free);
     const aspect = this.aspect || 1.5;
-    if (aspect < 1) hh = Math.max(hh, 1.5 / (2 * 0.7 * aspect));
-    // a panel down the right: the marble sits in the space left of it
-    const side = this.coverSide || 0;
-    if (side) hh = Math.max(hh, 1.5 / (2 * 0.7 * aspect * (1 - side)));
+    const bot = this.cover, top = this.coverTop || 0, side = this.coverSide || 0;
+    // the free part of the screen, as shares of its height and width
+    const fh = Math.max(0.15, 1 - bot - top), fw = Math.max(0.15, 1 - side);
+    // the marble (1.5 across) fills 62% of the free part's smaller side
+    // (in units of the screen's height)
+    const hh = 1.5 / (2 * 0.62 * Math.min(fh, fw * aspect));
     const d = hh / tanH;
-    const lookY = my - this.cover * hh * 0.98;
+    // aimed so the marble sits in the middle of the free part
+    const lookY = my - (bot - top) * hh * 0.98;
     const lookX = side * hh * aspect;
     this.camWantPos.set(lookX, lookY + d * 0.16, d);
     this.camWantLook.set(lookX, lookY, 0);

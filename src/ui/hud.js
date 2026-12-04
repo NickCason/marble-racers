@@ -38,6 +38,11 @@ export class Hud {
       tower.appendChild(row);
       this.rows.set(r, { el: row, pos: row.children[0], gap: row.children[3], y: -1, mine });
     }
+    // the tower shows the top three and your marbles (and the one being
+    // watched); a handle under it opens it out to everyone
+    this.towerAll = false;
+    this.towerMore = h('button', { class: 'tower-more tap', onclick: () => { this.towerAll = !this.towerAll; this.towerT = 0; } }, '');
+    tower.appendChild(this.towerMore);
     this.tower = tower;
     // lower third
     this.lowerPlace = h('div', { class: 'place slant' }, h('span', null, '1', h('sup', null, 'st')));
@@ -198,11 +203,10 @@ export class Hud {
     this.towerT = 0.45; // a broadcast tower settles, it doesn't flicker
     // tower: order and gaps
     const rowH = this.tower.firstChild ? this.tower.firstChild.offsetHeight + 3 : ROW;
-    const compact = innerWidth < 700 || innerHeight < 560;
     let shown = 0;
     race.order.forEach((r, i) => {
       const row = this.rows.get(r);
-      const visible = !compact || i < 3 || r === this.focus || row.mine;
+      const visible = this.towerAll || i < 3 || r === this.focus || row.mine;
       row.el.classList.toggle('gone', !visible);
       const y = (visible ? shown++ : Math.max(0, shown - 1)) * rowH;
       if (row.y !== y) {
@@ -218,7 +222,11 @@ export class Hud {
       else g = '+' + Math.max(0, r.gap).toFixed(1);
       if (row.gap.textContent !== g) row.gap.textContent = g;
     });
-    this.tower.style.height = shown * rowH + 'px';
+    const hidden = race.order.length - shown;
+    this.towerMore.style.display = hidden > 0 || this.towerAll ? '' : 'none';
+    this.towerMore.textContent = this.towerAll ? 'Fewer' : `All ${race.order.length}`;
+    this.towerMore.style.transform = `translateY(${shown * rowH}px) skewX(-12deg)`;
+    this.tower.style.height = shown * rowH + (this.towerMore.style.display === 'none' ? 0 : 30) + 'px';
     // strip
     const fin = race.track.finishS;
     for (const [r, d] of this.dots) {

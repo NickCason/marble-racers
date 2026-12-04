@@ -74,6 +74,22 @@ export class Game {
     if (el) ui.appendChild(el);
     this.screen = el;
     if (this.app.stage === this.studio) requestAnimationFrame(() => this.measureCover());
+    // and again whenever its panels change size (a workshop tab with more
+    // in it, a phone turned round), so the marble never ends up under them
+    if (this._coverObs) this._coverObs.disconnect();
+    if (el && typeof ResizeObserver !== 'undefined') {
+      let pend = false;
+      this._coverObs = new ResizeObserver(() => {
+        if (pend) return;
+        pend = true;
+        requestAnimationFrame(() => {
+          pend = false;
+          if (this.app.stage === this.studio && this.screen === el) this.measureCover();
+        });
+      });
+      this._coverObs.observe(el);
+      for (const c of el.querySelectorAll('.sheet, .home-main, .bottom, .setup, .results-panel, .top')) this._coverObs.observe(c);
+    }
   }
 
   // how much of the screen's bottom the current UI covers (the studio frames
@@ -86,12 +102,18 @@ export class Game {
     for (const c of el.querySelectorAll('.sheet, .home-main, .bottom, .setup, .results-panel')) {
       const r = c.getBoundingClientRect();
       if (r.height <= 0) continue;
-      // a tall panel down the right side (a phone on its side) covers from
-      // the right, not from the bottom
-      if (r.left > W * 0.25 && r.height > H * 0.6) left = Math.min(left, r.left);
+      // a tall panel down the right side (a side panel on a wide screen)
+      // covers from the right, not from the bottom
+      if (r.left > W * 0.25 && r.height > H * 0.5) left = Math.min(left, r.left);
       else top = Math.min(top, r.top);
     }
-    this.studio.setCover(top < H ? (H - top) / H + 0.03 : 0.08, left < W ? (W - left) / W + 0.02 : 0);
+    // and the header along the top (back button, title)
+    let head = 0;
+    for (const c of el.querySelectorAll(':scope > .top')) {
+      const r = c.getBoundingClientRect();
+      if (r.height > 0 && r.bottom < H * 0.4) head = Math.max(head, r.bottom);
+    }
+    this.studio.setCover(top < H ? (H - top) / H + 0.02 : 0.06, left < W ? (W - left) / W + 0.02 : 0, head / H);
   }
 
   useStudio() {
