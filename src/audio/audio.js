@@ -1,11 +1,12 @@
 // Sound, all synthesised (no files), in four layers:
 //
-//   wind      air rushing past every marble near the camera: louder the
-//             faster it goes, and louder still in the air, where all of it
-//             is in the wind (layers(), from the race's samples)
-//   friction  wherever a marble touches a surface: a rolling rumble in that
-//             surface's own voice - plastic, glass, metal, wood - and a
-//             scrape when it slides instead of rolling
+//   rolling   the four marbles loudest at the camera each roll in their
+//             own voice: a patter of tiny contacts ringing the track under
+//             them (audio/sfx.js ROLL_MODES - a hollow plastic channel
+//             drums, glass rings brighter, metal longest, wood dull),
+//             quicker and brighter the faster they go; the rest of the pack
+//             a softer rumble; a dry scrape when one slides (layers())
+//   air       only a marble flying fast through the air whooshes, softly
 //   contact   every knock heard for what it is: marble on marble (both
 //             ring, in their own materials), marble on track (impacts())
 //   special   anything can claim a knock and sound it its own way: pieces
@@ -25,20 +26,16 @@ export function registerImpact(rule) {
   IMPACT_RULES.push(rule);
 }
 
-import { buildVoices, MATERIAL_VOICE } from './sfx.js';
+import { buildVoices, MATERIAL_VOICE, rollPatter, ROLL_MODES } from './sfx.js';
 
 export class Sound {
   constructor() {
     this.ctx = null;
     this.on = true;
     this.master = null;
-    this.rollGain = null;
-    this.rollFilter = null;
+    this.rollSlots = null;
     this.noiseBuf = null;
-    this.lastClack = 0;
-    this.clacks = 0;
     this.voices = null;
-    this.beds = null;
     this.lastByBall = new Map();
   }
 
@@ -65,31 +62,12 @@ export class Sound {
         b = 0.97 * b + 0.03 * (Math.random() * 2 - 1);
         d[i] = b * 4 + (Math.random() * 2 - 1) * 0.15;
       }
-      // the rolling bed, always running, gain follows the pack
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuf;
-      src.loop = true;
-      this.rollFilter = this.ctx.createBiquadFilter();
-      this.rollFilter.type = 'bandpass';
-      this.rollFilter.frequency.value = 220;
-      this.rollFilter.Q.value = 0.9;
-      this.rollGain = this.ctx.createGain();
-      this.rollGain.gain.value = 0;
-      src.connect(this.rollFilter);
-      this.rollFilter.connect(this.rollGain);
-      this.rollGain.connect(this.master);
-      src.start();
-      // every knock's voice, and the three rolling beds
+      // every knock's voice, and the rolling voices
       this.voices = buildVoices(this.ctx);
-      this.beds = {
-        plastic: this._bed(260, 1.1, 'bandpass'),
-        glass: this._bed(1900, 1.8, 'bandpass'),
-        metal: this._bed(3300, 4, 'bandpass'),
-        wood: this._bed(420, 1.4, 'bandpass'),
-      };
+      this._rollEngine();
       // sliding instead of rolling: a dry scrape
       this.scrape = this._bed(2600, 0.9, 'bandpass');
-      // the wind past the marbles: soft, airy, rising with speed
+      // air rushing past a marble flying fast
       this.windBed = this._bed(520, 0.6, 'bandpass');
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -150,7 +128,9 @@ export class Sound {
       const near = 1 / (1 + (d / 9) * (d / 9));
       if (near < 0.03) continue;
       const mA = MATERIAL_VOICE[info.mat(a)] || MATERIAL_VOICE.glass;
-      const loud = near * Math.min(1.2, Math.pow(e.speed / 7, 1.15)) * (0.6 + 0.4 * mA.weight);
+      // (small touches - marbles nudging along in a pack - barely heard)
+      if (e.speed < 0.9) continue;
+      const loud = near * Math.min(1.2, Math.pow(e.speed / 7, 1.5)) * (0.6 + 0.4 * mA.weight);
       if (loud < 0.02) continue;
       const pan = d > 0.01 ? ((dx * ear.right.x + dy * ear.right.y + dz * ear.right.z) / d) * 0.8 : 0;
       cand.push({ e, loud, pan, mA });
@@ -232,41 +212,157 @@ export class Sound {
     src.stop(now + 0.35);
   }
 
-  // the wind and friction layers, from the marbles near the camera:
-  // [{near (0..1 closeness), speed, contact (touching?), surface, slip
-  // (sliding speed at the contact), bright (the marble's ring)}]
+  // The rolling voices: one for each of the four marbles loudest at the
+  // camera, and a softer, duller one for the rest of the pack. Each: the
+  // contacts' patter (one shared loop), filtered by speed (quicker, the
+  // brighter), ringing a bank of resonances tuned to the surface it's on.
+  _rollEngine() {
+    const ctx = this.ctx;
+    const data = rollPatter(ctx.sampleRate);
+    this.patterBuf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    this.patterBuf.copyToChannel(data, 0);
+    this.rollSlots = [];
+    for (let i = 0; i < 5; i++) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.patterBuf;
+      src.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 600;
+      lp.Q.value = 0.6;
+      src.connect(lp);
+      const sum = ctx.createGain();
+      const modes = [];
+      for (let k = 0; k < 5; k++) {
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        const mg = ctx.createGain();
+        mg.gain.value = 0;
+        lp.connect(bp);
+        bp.connect(mg);
+        mg.connect(sum);
+        modes.push({ bp, mg });
+      }
+      // (a little of the contact itself, unrung)
+      const direct = ctx.createGain();
+      direct.gain.value = 0.12;
+      lp.connect(direct);
+      direct.connect(sum);
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      sum.connect(g);
+      // a marble's never quite round: its rumble swells once a turn
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 3;
+      const lfoG = ctx.createGain();
+      lfoG.gain.value = 0;
+      lfo.connect(lfoG);
+      lfoG.connect(g.gain);
+      lfo.start();
+      let out = g;
+      if (i === 4) {
+        const far = ctx.createBiquadFilter();
+        far.type = 'lowpass';
+        far.frequency.value = 700;
+        g.connect(far);
+        out = far;
+      }
+      let pan = null;
+      if (ctx.createStereoPanner) {
+        pan = ctx.createStereoPanner();
+        out.connect(pan);
+        pan.connect(this.master);
+      } else out.connect(this.master);
+      src.start(0, Math.random() * 2.5);
+      this.rollSlots.push({ src, lp, modes, g, pan, lfo, lfoG, id: null, surface: null });
+    }
+  }
+
+  _rollVoice(sl, surface, gain, speed, r, bright, pan, t) {
+    sl.g.gain.setTargetAtTime(this.on ? gain : 0, t, 0.05);
+    // the swell once a turn (the pack's bed is many marbles: no one beat)
+    sl.lfo.frequency.setTargetAtTime(Math.max(0.5, speed / (6.2832 * (r || 0.5))), t, 0.1);
+    sl.lfoG.gain.setTargetAtTime(this.on && sl !== this.rollSlots[4] ? gain * 0.3 : 0, t, 0.05);
+    const sf = ROLL_MODES[surface] ? surface : 'plastic';
+    if (sl.surface !== sf) {
+      // the resonances of the surface it's on now
+      sl.surface = sf;
+      const M = ROLL_MODES[sf];
+      sl.modes.forEach((m, k) => {
+        const md = M[k];
+        if (md) {
+          m.bp.frequency.setTargetAtTime(md[0], t, 0.02);
+          m.bp.Q.setTargetAtTime(md[1], t, 0.02);
+        }
+        // (a narrow band passes little of a broad patter: made up by its Q)
+        m.mg.gain.setTargetAtTime(md ? md[2] * Math.sqrt(md[1]) * 1.6 : 0, t, 0.03);
+      });
+    }
+    // faster: the patter quicker and brighter; a bigger marble's contact
+    // is softer and duller
+    const size = Math.pow(0.5 / (r || 0.5), 0.5);
+    sl.lp.frequency.setTargetAtTime(Math.min(7000, (220 + speed * 230) * size * (0.85 + 0.15 * (bright ?? 1))), t, 0.06);
+    sl.src.playbackRate.setTargetAtTime(Math.max(0.55, Math.min(1.5, 0.7 + speed * 0.035)), t, 0.08);
+    if (sl.pan) sl.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, pan || 0)), t, 0.05);
+  }
+
+  // From the marbles near the camera: [{id, near (0..1 closeness), speed,
+  // contact (touching?), surface (its family: plastic, glass, metal,
+  // wood), slip (sliding speed at the contact), bright (its ring), weight,
+  // r, pan}]
   layers(samples) {
-    if (!this.ctx || !this.beds) return;
+    if (!this.ctx || !this.rollSlots) return;
     const t = this.ctx.currentTime;
-    const acc = { plastic: [0, 0, 0], glass: [0, 0, 0], metal: [0, 0, 0], wood: [0, 0, 0] };
+    const cand = [];
     let wind = 0, windSp = 0, scrape = 0;
     for (const s of samples) {
-      // wind: every marble, by speed squared; in the air all of it is
-      // in the wind, rolling only the part off the track
-      const air = s.near * Math.min(1.4, (s.speed / 16) ** 2) * (s.contact ? 0.55 : 1.0);
-      wind += air;
-      windSp += air * s.speed;
-      if (!s.contact) continue;
-      const w = s.near * Math.min(1, s.speed / 12);
-      const a = acc[s.surface] || acc.plastic;
-      a[0] += w;
-      a[1] += w * s.speed;
-      a[2] += w * s.bright;
-      scrape += s.near * Math.min(1, (s.slip || 0) / 4);
+      if (!s.contact) {
+        // in the air: only a quick one whooshes
+        if (s.speed > 7) {
+          const a = s.near * Math.min(1, ((s.speed - 7) / 12) ** 2);
+          wind += a;
+          windSp += a * s.speed;
+        }
+        continue;
+      }
+      if (s.speed < 0.35) continue;
+      cand.push({ s, loud: s.near * Math.min(1.25, (s.speed / 10) ** 0.85) * (0.75 + 0.25 * (s.weight ?? 1)) });
+      scrape += s.near * Math.min(1, (s.slip || 0) / 5);
     }
-    for (const [k, bed] of Object.entries(this.beds)) {
-      const [w, ws, wb] = acc[k];
-      const sp = w > 0 ? ws / w : 0;
-      const br = w > 0 ? wb / w : 1;
-      const cap = k === 'plastic' || k === 'wood' ? 0.5 : 0.32;
-      const gain = Math.min(cap, w * (k === 'plastic' || k === 'wood' ? 0.35 : 0.22));
-      bed.g.gain.setTargetAtTime(this.on ? gain : 0, t, 0.08);
-      bed.f.frequency.setTargetAtTime(bed.base * (0.55 + 0.6 * Math.min(1, sp / 16)) * br, t, 0.1);
+    cand.sort((a, b) => b.loud - a.loud);
+    const top = cand.slice(0, 4);
+    // a marble keeps its voice while it's among the loudest
+    const slots = this.rollSlots.slice(0, 4);
+    const ids = new Set(top.map((c) => c.s.id));
+    for (const sl of slots) if (sl.id !== null && !ids.has(sl.id)) sl.id = null;
+    for (const c of top) {
+      let sl = slots.find((x) => x.id === c.s.id);
+      if (!sl) {
+        sl = slots.find((x) => x.id === null);
+        if (!sl) continue;
+        sl.id = c.s.id;
+      }
+      c.slot = sl;
     }
-    this.scrape.g.gain.setTargetAtTime(this.on ? Math.min(0.12, scrape * 0.1) : 0, t, 0.05);
+    for (const sl of slots) {
+      const c = top.find((x) => x.slot === sl);
+      if (!c) {
+        sl.g.gain.setTargetAtTime(0, t, 0.06);
+        continue;
+      }
+      this._rollVoice(sl, c.s.surface, Math.min(2.2, c.loud * 1.8), c.s.speed, c.s.r, c.s.bright, c.s.pan, t);
+    }
+    // the rest of the pack, together
+    let rl = 0, rs = 0;
+    for (const c of cand.slice(4)) {
+      rl += c.loud;
+      rs += c.loud * c.s.speed;
+    }
+    this._rollVoice(this.rollSlots[4], 'plastic', Math.min(1.1, rl * 0.6), rl > 0 ? rs / rl : 0, 0.5, 1, 0, t);
+    this.scrape.g.gain.setTargetAtTime(this.on ? Math.min(0.07, scrape * 0.05) : 0, t, 0.05);
     const wsp = wind > 0 ? windSp / wind : 0;
-    this.windBed.g.gain.setTargetAtTime(this.on ? Math.min(0.16, wind * 0.09) : 0, t, 0.12);
-    this.windBed.f.frequency.setTargetAtTime(380 + Math.min(1, wsp / 20) * 900, t, 0.15);
+    this.windBed.g.gain.setTargetAtTime(this.on ? Math.min(0.06, wind * 0.05) : 0, t, 0.08);
+    this.windBed.f.frequency.setTargetAtTime(420 + Math.min(1, wsp / 22) * 900, t, 0.12);
   }
 
   // (older name)
@@ -279,17 +375,9 @@ export class Sound {
     if (this.master) this.master.gain.setTargetAtTime(on ? 0.8 : 0, this.ctx.currentTime, 0.05);
   }
 
-  // level 0..1 (how much rolling is near the camera), speed for pitch
-  roll(level, speed) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    this.rollGain.gain.setTargetAtTime(Math.min(0.5, level * 0.5), t, 0.08);
-    this.rollFilter.frequency.setTargetAtTime(160 + Math.min(1, speed / 18) * 420, t, 0.1);
-  }
-
   silenceRoll() {
-    if (this.rollGain) this.rollGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
-    if (this.beds) for (const b of Object.values(this.beds)) b.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+    if (!this.ctx) return;
+    if (this.rollSlots) for (const sl of this.rollSlots) sl.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
     if (this.scrape) this.scrape.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
     if (this.windBed) this.windBed.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
   }
@@ -298,34 +386,6 @@ export class Sound {
     node.gain.setValueAtTime(0.0001, t0);
     node.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + a);
     node.gain.exponentialRampToValueAtTime(0.0001, t0 + a + d);
-  }
-
-  // glass on glass
-  clack(strength = 1, pan = 0) {
-    if (!this.ctx || !this.on) return;
-    const now = this.ctx.currentTime;
-    if (now - this.lastClack < 0.02) return;
-    this.lastClack = now;
-    const g = this.ctx.createGain();
-    const p = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
-    const f = 2600 + Math.random() * 1800;
-    for (const [mul, amp] of [[1, 1], [2.76, 0.4], [5.4, 0.15]]) {
-      const o = this.ctx.createOscillator();
-      o.type = 'sine';
-      o.frequency.value = f * mul;
-      const og = this.ctx.createGain();
-      og.gain.value = amp;
-      o.connect(og);
-      og.connect(g);
-      o.start(now);
-      o.stop(now + 0.25);
-    }
-    this._env(g, 0.18 * Math.min(1, strength), 0.002, 0.12 + Math.random() * 0.06, now);
-    if (p) {
-      p.pan.value = Math.max(-1, Math.min(1, pan));
-      g.connect(p);
-      p.connect(this.master);
-    } else g.connect(this.master);
   }
 
   thud(strength = 1) {

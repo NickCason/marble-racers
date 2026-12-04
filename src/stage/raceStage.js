@@ -16,6 +16,7 @@ import { Trails } from '../render/trails.js';
 import { RescueDrones } from '../render/drone.js';
 import { Soot } from '../render/soot.js';
 import { MARBLE_SIDE, SURFACES, surfaceOf, toneOf } from '../materials/matrix.js';
+import { MATERIAL_VOICE } from '../audio/sfx.js';
 import { Post } from '../render/post.js';
 import { GlassPass } from '../render/glassPass.js';
 import { MarbleView } from '../render/marbleView.js';
@@ -817,7 +818,24 @@ export class RaceStage {
         slip = Math.hypot(cx - dn * nx, cy - dn * ny, cz - dn * nz);
       }
       const piece = this.track.route[r.piece];
-      samples.push({ near, speed: r.speed, contact, slip, surface: piece ? this.soundInfo.surface(piece, piece.tag || 1) : 'plastic', bright: MARBLE_SIDE[this.soundInfo.mat(b)]?.bright ?? 1 });
+      const surf = piece ? this.soundInfo.surface(piece, piece.tag || 1) : 'plastic';
+      const fam = SURFACES[surf]?.family;
+      const mat = this.soundInfo.mat(b);
+      const right = this._ear().right;
+      const dx = b.px - cam.x, dy = b.py - cam.y, dz = b.pz - cam.z;
+      samples.push({
+        id: b.id,
+        near,
+        speed: r.speed,
+        contact,
+        slip,
+        // the rolling voice goes by the surface's family (a maple rail rolls like wood)
+        surface: fam === 'goo' || !fam ? 'plastic' : fam,
+        bright: MARBLE_SIDE[mat]?.bright ?? 1,
+        weight: MATERIAL_VOICE[mat]?.weight ?? 1,
+        r: b.r,
+        pan: d > 0.01 ? ((dx * right.x + dy * right.y + dz * right.z) / d) * 0.8 : 0,
+      });
     }
     this.game.sound.layers(samples);
   }

@@ -94,9 +94,11 @@ function norm(a, peak = 0.9) {
 // each voice: (sr, r) -> Float32Array
 const VOICES = {
   // ---- marbles, by material
-  glass: (sr, r) => mix([modes(sr, 0.5, [{ f: 3150, d: 0.22, g: 1 }, { f: 5300, d: 0.14, g: 0.6 }, { f: 8100, d: 0.08, g: 0.35 }], r)], [burst(sr, 0.01, 0.003, 9000, 2000, r), 0.6]),
-  crystal: (sr, r) => mix([modes(sr, 0.7, [{ f: 4200, d: 0.35, g: 1 }, { f: 6900, d: 0.22, g: 0.5 }, { f: 10100, d: 0.12, g: 0.3 }], r)], [burst(sr, 0.01, 0.003, 11000, 3000, r), 0.5]),
-  steel: (sr, r) => mix([modes(sr, 0.9, [{ f: 1720, d: 0.5, g: 1 }, { f: 4050, d: 0.35, g: 0.55 }, { f: 6980, d: 0.2, g: 0.35 }, { f: 9800, d: 0.12, g: 0.2 }], r, { jitter: 0.02 })], [burst(sr, 0.012, 0.003, 10000, 1500, r), 0.8]),
+  // (marbles click and clack - a knock dies in a few hundredths of a
+  // second; rung longer, a pack of them sounded like wind chimes)
+  glass: (sr, r) => mix([modes(sr, 0.14, [{ f: 3150, d: 0.028, g: 1 }, { f: 5300, d: 0.018, g: 0.6 }, { f: 8100, d: 0.011, g: 0.35 }], r, { jitter: 0.06 })], [burst(sr, 0.012, 0.0035, 9000, 1800, r), 1.0]),
+  crystal: (sr, r) => mix([modes(sr, 0.16, [{ f: 4200, d: 0.04, g: 1 }, { f: 6900, d: 0.026, g: 0.5 }, { f: 10100, d: 0.015, g: 0.3 }], r, { jitter: 0.05 })], [burst(sr, 0.012, 0.003, 11000, 2600, r), 0.85]),
+  steel: (sr, r) => mix([modes(sr, 0.3, [{ f: 1720, d: 0.085, g: 1 }, { f: 4050, d: 0.055, g: 0.55 }, { f: 6980, d: 0.032, g: 0.35 }, { f: 9800, d: 0.018, g: 0.2 }], r, { jitter: 0.03 })], [burst(sr, 0.014, 0.0035, 10000, 1500, r), 1.0]),
   rubber: (sr, r) => mix([modes(sr, 0.12, [{ f: 180, d: 0.05, g: 1 }, { f: 340, d: 0.03, g: 0.4 }], r, { jitter: 0.08 })], [burst(sr, 0.04, 0.012, 800, 60, r), 0.9]),
   wood: (sr, r) => mix([modes(sr, 0.2, [{ f: 620, d: 0.07, g: 1 }, { f: 1530, d: 0.04, g: 0.45 }, { f: 2650, d: 0.025, g: 0.2 }], r, { jitter: 0.06 })], [burst(sr, 0.015, 0.004, 4000, 800, r), 0.6]),
   stone: (sr, r) => mix([modes(sr, 0.2, [{ f: 1250, d: 0.06, g: 1 }, { f: 2900, d: 0.04, g: 0.5 }, { f: 4800, d: 0.02, g: 0.3 }], r, { jitter: 0.05 })], [burst(sr, 0.02, 0.006, 7000, 1500, r), 0.9]),
@@ -108,8 +110,8 @@ const VOICES = {
   },
   // ---- track surfaces
   plastic: (sr, r) => mix([modes(sr, 0.16, [{ f: 210, d: 0.06, g: 1 }, { f: 520, d: 0.04, g: 0.5 }, { f: 1300, d: 0.02, g: 0.25 }], r, { jitter: 0.08 })], [burst(sr, 0.025, 0.007, 2000, 120, r), 0.8]),
-  glassTrack: (sr, r) => mix([modes(sr, 0.4, [{ f: 1900, d: 0.18, g: 0.7 }, { f: 3700, d: 0.12, g: 0.45 }, { f: 6100, d: 0.06, g: 0.2 }], r)], [burst(sr, 0.01, 0.003, 9000, 2500, r), 0.6]),
-  metal: (sr, r) => mix([modes(sr, 0.7, [{ f: 880, d: 0.4, g: 0.8 }, { f: 2380, d: 0.25, g: 0.5 }, { f: 5200, d: 0.12, g: 0.3 }], r, { jitter: 0.02 })], [burst(sr, 0.012, 0.003, 9000, 1500, r), 0.7]),
+  glassTrack: (sr, r) => mix([modes(sr, 0.16, [{ f: 1900, d: 0.045, g: 0.7 }, { f: 3700, d: 0.03, g: 0.45 }, { f: 6100, d: 0.016, g: 0.2 }], r, { jitter: 0.05 })], [burst(sr, 0.012, 0.003, 9000, 2200, r), 0.8]),
+  metal: (sr, r) => mix([modes(sr, 0.36, [{ f: 880, d: 0.14, g: 0.8 }, { f: 2380, d: 0.08, g: 0.5 }, { f: 5200, d: 0.04, g: 0.3 }], r, { jitter: 0.03 })], [burst(sr, 0.014, 0.0035, 9000, 1500, r), 0.85]),
   // ---- obstacles
   boing: (sr, r) => mix([chirp(sr, 0.35, 560, 250, 0.16, r, 0.3, 0.05, 22)], [modes(sr, 0.3, [{ f: 610, d: 0.12, g: 0.4 }, { f: 905, d: 0.08, g: 0.25 }], r)], [burst(sr, 0.02, 0.005, 3000, 300, r), 0.6]),
   whap: (sr, r) => mix([modes(sr, 0.15, [{ f: 110, d: 0.07, g: 1 }, { f: 260, d: 0.04, g: 0.4 }], r, { jitter: 0.1 })], [burst(sr, 0.09, 0.035, 1400, 300, r), 0.9]),
@@ -131,7 +133,7 @@ const VOICES = {
   bop: (sr, r) => mix([chirp(sr, 0.18, 130, 95, 0.08, r, 0.4)], [burst(sr, 0.08, 0.03, 900, 80, r), 0.6]),
   // ---- the oddballs
   // mirror tiles: a bright little shimmer of glassy metal
-  chime: (sr, r) => mix([modes(sr, 0.6, [{ f: 2930, d: 0.28, g: 1 }, { f: 4410, d: 0.2, g: 0.6 }, { f: 6870, d: 0.12, g: 0.4 }, { f: 9920, d: 0.07, g: 0.25 }], r, { jitter: 0.05 })], [burst(sr, 0.01, 0.003, 11000, 3000, r), 0.5]),
+  chime: (sr, r) => mix([modes(sr, 0.2, [{ f: 2930, d: 0.06, g: 1 }, { f: 4410, d: 0.045, g: 0.6 }, { f: 6870, d: 0.03, g: 0.4 }, { f: 9920, d: 0.018, g: 0.25 }], r, { jitter: 0.05 })], [burst(sr, 0.01, 0.003, 11000, 3000, r), 0.7]),
   // jelly: a wet squish that drops in pitch
   squish: (sr, r) => mix([chirp(sr, 0.24, 300, 120, 0.1, r, 0.35, 0.1, 13)], [burst(sr, 0.09, 0.035, 1100, 90, r), 0.55]),
   // spikes: a dry patter of little ticks
@@ -164,6 +166,55 @@ const VOICES = {
   // the cannon: a low rolling boom with a sharp crack on top
   boom: (sr, r) => mix([burst(sr, 1.1, 0.32, 260, 18, r), 1.4], [chirp(sr, 0.55, 105, 34, 0.26, r, 0.3), 1.1], [burst(sr, 0.05, 0.012, 6000, 700, r), 0.7]),
 };
+
+// ---- rolling. Not a hiss: a marble rolling on a track is a patter of tiny
+// contacts (the surfaces' roughness, several hundred a second, uneven)
+// ringing the track's own resonances - which stay put whatever the speed: a
+// hollow plastic channel drums low, a glass one rings brighter, metal rings
+// longest, wood is warm and dull. Faster, the patter gets quicker and
+// brighter (audio.js filters it by speed before the resonances), so it
+// sounds like rolling, not an engine revving. Here: the patter (one loop for
+// every rolling voice) and each surface's resonances [Hz, Q, gain].
+export const ROLL_MODES = {
+  plastic: [[90, 4, 0.7], [150, 6, 1], [255, 7, 0.75], [410, 8, 0.5], [640, 9, 0.35]],
+  wood: [[95, 4, 0.7], [180, 5, 1], [310, 6, 0.7], [530, 7, 0.45], [800, 7, 0.28]],
+  glass: [[260, 7, 0.45], [820, 10, 0.8], [1550, 11, 0.7], [2650, 11, 0.5], [4100, 10, 0.3]],
+  metal: [[230, 9, 0.4], [610, 20, 0.8], [1430, 22, 0.7], [2880, 20, 0.45], [4750, 16, 0.25]],
+};
+export const ROLL_SURFACES = Object.keys(ROLL_MODES);
+export function rollPatter(sr, seconds = 3) {
+  const n = Math.floor(sr * seconds);
+  const r = rng(424242);
+  const x = new Float32Array(n);
+  let wob = 1, wv = 0;
+  for (let t = 0; ; ) {
+    t += Math.max(1, Math.floor((-Math.log(1 - r()) / 360) * sr));
+    if (t >= n) break;
+    // (a slow wobble in strength: the marble's uneven roll)
+    wv += (r() - 0.5) * 0.2 - wv * 0.05;
+    wob = Math.max(0.35, Math.min(1.7, wob + wv * 0.1));
+    x[t] += (0.25 - Math.log(1 - r()) * 0.75) * wob * (r() < 0.5 ? 1 : -1);
+  }
+  // and a soft bed between the contacts
+  for (let i = 0; i < n; i++) x[i] += (r() * 2 - 1) * 0.06;
+  // a contact is mostly a soft low thump (the surfaces' roughness has most
+  // of its height in long waves), with a little crackle on top
+  const a = Math.exp((-TAU * 650) / sr), a2 = Math.exp((-TAU * 140) / sr);
+  let l1 = 0, l2 = 0;
+  for (let i = 0; i < n; i++) {
+    l1 = (1 - a) * x[i] + a * l1;
+    l2 = (1 - a2) * l1 + a2 * l2;
+    x[i] = l1 * 6 + l2 * 10 + x[i] * 0.22;
+  }
+  // (a loop: the start and the end meet without a click)
+  const f = Math.floor(sr * 0.01);
+  for (let i = 0; i < f; i++) {
+    const k = i / f;
+    x[i] *= k;
+    x[n - 1 - i] *= k;
+  }
+  return norm(x, 0.8);
+}
 
 // plinko pegs: a pentatonic xylophone (C6 upward), one voice per note
 const PEG_NOTES = [1047, 1175, 1319, 1568, 1760, 2093, 2349, 2637];
